@@ -1,6 +1,7 @@
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.io.InputStream;
 
 public class Main {
   public static void main(String[] args) {
@@ -20,7 +21,13 @@ public class Main {
       // Wait for connection from client.
       clientSocket = serverSocket.accept();
       // send response to the client
-      clientSocket.getOutputStream().write("+PONG\r\n".getBytes());
+      InputStream inputstream = clientSocket.getInputStream();
+      byte buffer[] = new byte[1024];
+      int bytesRead;
+      while ((bytesRead = inputstream.read(buffer)) != -1) {
+        clientSocket.getOutputStream().write("+PONG\r\n".getBytes());
+      }
+
     } catch (IOException e) {
       System.out.println("IOException: " + e.getMessage());
     } finally {
