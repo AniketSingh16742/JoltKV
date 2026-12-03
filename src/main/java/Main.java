@@ -1,43 +1,164 @@
 import java.io.IOException;
-import java.net.ServerSocket;
-import java.net.Socket;
-import java.io.InputStream;
+import java.net.InetSocketAddress;
+import java.net.StandardSocketOptions;
+import java.nio.ByteBuffer;
+import java.nio.channels.*;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
 
 public class Main {
-  public static void main(String[] args) {
-    // You can use print statements as follows for debugging, they'll be visible
-    // when running tests.
-    System.out.println("Logs from your program will appear here!");
 
-    // Uncomment the code below to pass the first stage
-    ServerSocket serverSocket = null;
-    Socket clientSocket = null;
+  public static void main(String[] args) {
+
     int port = 6379;
-    try {
-      serverSocket = new ServerSocket(port);
-      // Since the tester restarts your program quite often, setting SO_REUSEADDR
-      // ensures that we don't run into 'Address already in use' errors
-      serverSocket.setReuseAddress(true);
-      // Wait for connection from client.
-      clientSocket = serverSocket.accept();
-      // send response to the client
-      InputStream inputstream = clientSocket.getInputStream();
-      byte buffer[] = new byte[1024];
-      int bytesRead;
-      while ((bytesRead = inputstream.read(buffer)) != -1) {
-        clientSocket.getOutputStream().write("+PONG\r\n".getBytes());
+
+    try (Selector selector = Selector.open();
+        ServerSocketChannel serverChannel = ServerSocketChannel.open()) {
+
+      serverChannel.setOption(
+          StandardSocketOptions.SO_REUSEADDR, true);
+
+      serverChannel.bind(new InetSocketAddress(port));
+
+      serverChannel.configureBlocking(false);
+
+      serverChannel.register(selector, SelectionKey.OP_ACCEPT);
+
+      System.out.println("Server started on port " + port);
+
+      // Event loop
+      while (true) {
+
+        selector.select();
+
+        Iterator<SelectionKey> iterator = selector.selectedKeys().iterator();
+
+        while (iterator.hasNext()) {
+
+          SelectionKey key = iterator.next();
+          iterator.remove();
+
+          if (!key.isValid()) {
+            continue;
+          }
+
+          if (key.isAcceptable()) {
+
+            acceptClient(serverChannel, selector);
+
+          } else {
+
+            try {
+
+              if (key.isReadable()) {
+                handleRead(key);
+              } else if (key.isWritable()) {
+                handleWrite(key);
+              }
+
+            } catch (IOException e) {
+              closeClient(key);
+            }
+          }
+        }
       }
 
     } catch (IOException e) {
       System.out.println("IOException: " + e.getMessage());
-    } finally {
-      try {
-        if (clientSocket != null) {
-          clientSocket.close();
-        }
-      } catch (IOException e) {
-        System.out.println("IOException: " + e.getMessage());
-      }
     }
+  }
+
+  public static void acceptClient(
+      ServerSocketChannel serverChannel,
+      Selector selector) throws IOException {
+
+    SocketChannel clientChannel = serverChannel.accept();
+
+    if (clientChannel == null) {
+      return;
+    }
+
+    clientChannel.configureBlocking(false);
+
+    clientChannel.register(
+        selector,
+        SelectionKey.OP_READ,
+        new ClientState());
+
+    System.out.println("New client connected");
+  }
+
+  public static void handleRead(SelectionKey key) throws IOException {
+
+    SocketChannel clientChannel = (SocketChannel) key.channel();
+
+    ClientState state = (ClientState) key.attachment();
+
+    ByteBuffer buffer = state.readBuffer;
+
+    buffer.clear();
+
+    int bytesRead = clientChannel.read(buffer);
+
+    if (bytesRead == -1) {
+      closeClient(key);
+      return;
+    }
+
+    if (bytesRead == 0) {
+      return;
+    }
+
+    buffer.flip();
+
+    byte[] data = new byte[bytesRead];
+
+    buffer.get(data);
+
+    System.out.println(
+        "Received: " + new String(data, StandardCharsets.UTF_8));
+
+    state.writeBuffer = ByteBuffer.wrap(
+        "+PONG\r\n".getBytes(StandardCharsets.US_ASCII));
+
+    // Wait until the socket is ready to send the response
+    key.interestOps(SelectionKey.OP_WRITE);
+  }
+
+  public static void handleWrite(SelectionKey key) throws IOException {
+
+    SocketChannel clientChannel = (SocketChannel) key.channel();
+
+    ClientState state = (ClientState) key.attachment();
+
+    clientChannel.write(state.writeBuffer);
+
+    if (!state.writeBuffer.hasRemaining()) {
+
+      state.writeBuffer = null;
+
+      // Response sent. Start listening for more data.
+      key.interestOps(SelectionKey.OP_READ);
+    }
+  }
+
+  public static void closeClient(SelectionKey key) {
+
+    key.cancel();
+
+    try {
+      key.channel().close();
+    } catch (IOException e) {
+      System.out.println("Close error: " + e.getMessage());
+    }
+
+    System.out.println("Client disconnected");
+  }
+
+  static class ClientState {
+
+    ByteBuffer readBuffer = ByteBuffer.allocate(1024);
+
+    ByteBuffer writeBuffer;
   }
 }
