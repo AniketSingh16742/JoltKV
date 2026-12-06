@@ -5,7 +5,7 @@ import java.nio.charset.StandardCharsets;
 public class RESPParser {
     // read length
     private Integer readLength(ByteBuffer buffer, char prefix) throws IOException {
-        if (!buffer.hasRemaning()) {
+        if (!buffer.hasRemaining()) {
             return null;
         }
         if (buffer.get() != prefix) {
@@ -15,10 +15,10 @@ public class RESPParser {
         int value = 0;
         boolean hasDigit = false;
 
-        while (buffer.hasRemaning()) {
+        while (buffer.hasRemaining()) {
             byte b = buffer.get();
-            if (b == "\r") {
-                if (!buffer.hasRemaning()) {
+            if (b == '\r') {
+                if (!buffer.hasRemaining()) {
                     return null;
                 }
                 if (buffer.get() != '\n' || !hasDigit) {

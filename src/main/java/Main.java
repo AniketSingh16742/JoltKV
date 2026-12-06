@@ -9,9 +9,9 @@ import java.util.Iterator;
 
 public class Main {
 
-  //parser and command handler
-  static final RESPParser=new RESPParser();
-  static final CommandHandler commandHandler=new CommandHandler();
+  // parser and command handler
+  static final RESPParser parser = new RESPParser();
+  static final CommandHandler commandHandler = new CommandHandler();
 
   public static void main(String[] args) {
     int port = 6379;
@@ -60,7 +60,7 @@ public class Main {
     }
   }
 
-  //Accepts Clients
+  // Accepts Clients
   public static void acceptClient(
       ServerSocketChannel serverChannel,
       Selector selector) throws IOException {
@@ -77,60 +77,73 @@ public class Main {
     System.out.println("New client connected");
   }
 
-  //Handle Read requests
+  // Handle Read requests
   public static void handleRead(SelectionKey key) throws IOException {
 
     SocketChannel clientChannel = (SocketChannel) key.channel();
     ClientState state = (ClientState) key.attachment();
     ByteBuffer buffer = state.readBuffer;
-    ByteBuffer buffer =state.readBuffer;
 
-    //increase buffer size if it is full 
-    if(!buffer.hasRemaning()){
-      if(buffer.capacity()>=1024*1024){
+    // increase buffer size if it is full
+    if (!buffer.hasRemaining()) {
+      if (buffer.capacity() >= 1024 * 1024) {
         throw new IOException("Request too large");
       }
-      ByteBuffer newBuffer=ByteBuffer.allocate(buffer.capacity()*2);
+      ByteBuffer newBuffer = ByteBuffer.allocate(buffer.capacity() * 2);
       buffer.flip();
       newBuffer.put(buffer);
-      state.readBuffer=newBuffer;
-      buffer=newBuffer;
+      state.readBuffer = newBuffer;
+      buffer = newBuffer;
     }
-    //recieve incoming data
-    int bytesRead=clientChannel.read(buffer);
-    if(bytesRead==-1){
+    // recieve incoming data
+    int bytesRead = clientChannel.read(buffer);
+    if (bytesRead == -1) {
       closeClient(key);
       return;
     }
-    if(bytesRead==0){
+    if (bytesRead == 0) {
       return;
     }
-    //prepare buffer for parsing
+    // prepare buffer for parsing
     buffer.flip();
-    ByteArrayOutputStream responses=new ByteArrayOutputStream();
-    //parse all avaliable complete commands
-    while(buffer.hasRemaning()){
-      String[] tokens=parser.parse(buffer);
-      //wait for more data if command is incomplete
-      if(tokens==null){
+    ByteArrayOutputStream responses = new ByteArrayOutputStream();
+    // parse all avaliable complete commands
+    while (buffer.hasRemaining()) {
+
+      String[] tokens = parser.parse(buffer);
+
+      if (tokens == null) {
         break;
       }
-      String response=commandHandler.handle(tokens);
-      responses.writeBytes(response.getBytes(StandardCharsets.UTF_8));
-      
-      //Preserve incomplete commands
-      buffer.compact();
 
-      //Refister for writing only if a response exists
-      if(responses.size()>0){
-        state.writeBuffer=ByteBuffer.wrap(responses.toByteArray());
-        key.interestOps(SelectionKey.OP_WRITE);
-
-      }
+      String response = commandHandler.handle(tokens);
+      responses.writeBytes(
+          response.getBytes(StandardCharsets.UTF_8));
+    }
+    // OUTSIDE the while loop
+    buffer.compact();
+    // OUTSIDE the while loop
+    if (responses.size() > 0) {
+      state.writeBuffer = ByteBuffer.wrap(responses.toByteArray());
+      key.interestOps(SelectionKey.OP_WRITE);
     }
   }
 
-  //Close Clients
+  }
+
+  public static void handleWrite(SelectionKey key) throws IOException {
+
+    SocketChannel clientChannel = (SocketChannel) key.channel();
+    ClientState state = (ClientState) key.attachment();
+    clientChannel.write(state.writeBuffer);
+
+    if (!state.writeBuffer.hasRemaining()) {
+      state.writeBuffer = null;
+      key.interestOps(SelectionKey.OP_READ);
+    }
+  }
+
+  // Close Clients
   public static void closeClient(SelectionKey key) {
     key.cancel();
     try {
@@ -141,7 +154,7 @@ public class Main {
     System.out.println("Client disconnected");
   }
 
-  //Client state class
+  // Client state class
   static class ClientState {
     ByteBuffer readBuffer = ByteBuffer.allocate(1024);
     ByteBuffer writeBuffer;
