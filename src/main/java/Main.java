@@ -129,8 +129,6 @@ public class Main {
     }
   }
 
-  }
-
   public static void handleWrite(SelectionKey key) throws IOException {
 
     SocketChannel clientChannel = (SocketChannel) key.channel();
