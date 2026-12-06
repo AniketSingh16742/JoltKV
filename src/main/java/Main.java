@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.StandardSocketOptions;
@@ -8,10 +9,12 @@ import java.util.Iterator;
 
 public class Main {
 
+  //parser and command handler
+  static final RESPParser=new RESPParser();
+  static final CommandHandler commandHandler=new CommandHandler();
+
   public static void main(String[] args) {
-
     int port = 6379;
-
     try (Selector selector = Selector.open();
         ServerSocketChannel serverChannel = ServerSocketChannel.open()) {
 
@@ -19,146 +22,128 @@ public class Main {
           StandardSocketOptions.SO_REUSEADDR, true);
 
       serverChannel.bind(new InetSocketAddress(port));
-
       serverChannel.configureBlocking(false);
-
       serverChannel.register(selector, SelectionKey.OP_ACCEPT);
-
       System.out.println("Server started on port " + port);
 
       // Event loop
       while (true) {
 
         selector.select();
-
         Iterator<SelectionKey> iterator = selector.selectedKeys().iterator();
 
         while (iterator.hasNext()) {
 
           SelectionKey key = iterator.next();
           iterator.remove();
-
           if (!key.isValid()) {
             continue;
           }
-
           if (key.isAcceptable()) {
-
             acceptClient(serverChannel, selector);
-
           } else {
-
             try {
-
               if (key.isReadable()) {
                 handleRead(key);
               } else if (key.isWritable()) {
                 handleWrite(key);
               }
-
             } catch (IOException e) {
               closeClient(key);
             }
           }
+
         }
       }
-
     } catch (IOException e) {
       System.out.println("IOException: " + e.getMessage());
     }
   }
 
+  //Accepts Clients
   public static void acceptClient(
       ServerSocketChannel serverChannel,
       Selector selector) throws IOException {
 
     SocketChannel clientChannel = serverChannel.accept();
-
     if (clientChannel == null) {
       return;
     }
-
     clientChannel.configureBlocking(false);
-
     clientChannel.register(
         selector,
         SelectionKey.OP_READ,
         new ClientState());
-
     System.out.println("New client connected");
   }
 
+  //Handle Read requests
   public static void handleRead(SelectionKey key) throws IOException {
 
     SocketChannel clientChannel = (SocketChannel) key.channel();
-
     ClientState state = (ClientState) key.attachment();
-
     ByteBuffer buffer = state.readBuffer;
+    ByteBuffer buffer =state.readBuffer;
 
-    buffer.clear();
-
-    int bytesRead = clientChannel.read(buffer);
-
-    if (bytesRead == -1) {
+    //increase buffer size if it is full 
+    if(!buffer.hasRemaning()){
+      if(buffer.capacity()>=1024*1024){
+        throw new IOException("Request too large");
+      }
+      ByteBuffer newBuffer=ByteBuffer.allocate(buffer.capacity()*2);
+      buffer.flip();
+      newBuffer.put(buffer);
+      state.readBuffer=newBuffer;
+      buffer=newBuffer;
+    }
+    //recieve incoming data
+    int bytesRead=clientChannel.read(buffer);
+    if(bytesRead==-1){
       closeClient(key);
       return;
     }
-
-    if (bytesRead == 0) {
+    if(bytesRead==0){
       return;
     }
-
+    //prepare buffer for parsing
     buffer.flip();
+    ByteArrayOutputStream responses=new ByteArrayOutputStream();
+    //parse all avaliable complete commands
+    while(buffer.hasRemaning()){
+      String[] tokens=parser.parse(buffer);
+      //wait for more data if command is incomplete
+      if(tokens==null){
+        break;
+      }
+      String response=commandHandler.handle(tokens);
+      responses.writeBytes(response.getBytes(StandardCharsets.UTF_8));
+      
+      //Preserve incomplete commands
+      buffer.compact();
 
-    byte[] data = new byte[bytesRead];
+      //Refister for writing only if a response exists
+      if(responses.size()>0){
+        state.writeBuffer=ByteBuffer.wrap(responses.toByteArray());
+        key.interestOps(SelectionKey.OP_WRITE);
 
-    buffer.get(data);
-
-    System.out.println(
-        "Received: " + new String(data, StandardCharsets.UTF_8));
-
-    state.writeBuffer = ByteBuffer.wrap(
-        "+PONG\r\n".getBytes(StandardCharsets.US_ASCII));
-
-    // Wait until the socket is ready to send the response
-    key.interestOps(SelectionKey.OP_WRITE);
-  }
-
-  public static void handleWrite(SelectionKey key) throws IOException {
-
-    SocketChannel clientChannel = (SocketChannel) key.channel();
-
-    ClientState state = (ClientState) key.attachment();
-
-    clientChannel.write(state.writeBuffer);
-
-    if (!state.writeBuffer.hasRemaining()) {
-
-      state.writeBuffer = null;
-
-      // Response sent. Start listening for more data.
-      key.interestOps(SelectionKey.OP_READ);
+      }
     }
   }
 
+  //Close Clients
   public static void closeClient(SelectionKey key) {
-
     key.cancel();
-
     try {
       key.channel().close();
     } catch (IOException e) {
       System.out.println("Close error: " + e.getMessage());
     }
-
     System.out.println("Client disconnected");
   }
 
+  //Client state class
   static class ClientState {
-
     ByteBuffer readBuffer = ByteBuffer.allocate(1024);
-
     ByteBuffer writeBuffer;
   }
 }
