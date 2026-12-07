@@ -3,7 +3,22 @@ import java.util.HashMap;
 
 public class CommandHandler {
 
-    static HashMap<String, String> map = new HashMap<>();
+    static class RedisValue {
+        String value;
+        long expTime;
+
+        RedisValue(String value, long expTime) {
+            this.value = value;
+            this.expTime = expTime;
+        }
+
+        boolean isExpired() {
+            return expTime != -1 &&
+                    System.currentTimeMillis() >= expTime;
+        }
+    }
+
+    private static final HashMap<String, RedisValue> map = new HashMap<>();
 
     public String handle(String[] tokens) {
         if (tokens == null || tokens.length == 0) {
@@ -11,32 +26,65 @@ public class CommandHandler {
         }
         String command = tokens[0].toUpperCase();
         return switch (command) {
+            // PING command
             case "PING" -> "+PONG\r\n";
+
+            // ECHO command
             case "ECHO" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'echo' command\r\n";
                 }
                 yield "$" + tokens[1].getBytes(StandardCharsets.UTF_8).length + "\r\n" + tokens[1] + "\r\n";
             }
+
+            // SET command
             case "SET" -> {
+                if (tokens.length == 5) {
+                    if (tokens[3].equalsIgnoreCase("EX")) {
+                        String k = tokens[1];
+                        RedisValue val = new RedisValue(tokens[2], System.currentTimeMillis() +
+                                Long.parseLong(tokens[4]) * 1000L);
+
+                        map.put(k, val);
+                        yield "+OK\r\n";
+                    } else if (tokens[3].equalsIgnoreCase("PX")) {
+                        String k = tokens[1];
+                        RedisValue val = new RedisValue(tokens[2], System.currentTimeMillis() +
+                                Long.parseLong(tokens[4]));
+
+                        map.put(k, val);
+                        yield "+OK\r\n";
+                    } else {
+                        yield "-ERR this argument is not supported with 'SET' command\r\n";
+                    }
+                }
                 if (tokens.length != 3) {
                     yield "-ERR wrong number of arguments for 'SET' command\r\n";
                 }
                 String k = tokens[1];
-                String val = tokens[2];
+                RedisValue val = new RedisValue(tokens[2], -1);
                 map.put(k, val);
                 yield "+OK\r\n";
             }
+
+            // GET command
             case "GET" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'GET' command\r\n";
                 }
                 String k = tokens[1];
+
                 if (!map.containsKey(k)) {
                     yield "$-1\r\n";
                 }
-                yield "$" + map.get(k).getBytes(StandardCharsets.UTF_8).length + "\r\n" + map.get(k) + "\r\n";
+                if (map.get(k).isExpired()) {
+                    map.remove(k);
+                    yield "$-1\r\n";
+                }
+                yield "$" + map.get(k).value.getBytes(StandardCharsets.UTF_8).length + "\r\n" + map.get(k).value
+                        + "\r\n";
             }
+
             default -> "-ERR unknown command\r\n";
         };
     }
