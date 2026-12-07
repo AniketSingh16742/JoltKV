@@ -13,6 +13,7 @@ public class Main {
   static final RESPParser parser = new RESPParser();
   static final CommandHandler commandHandler = new CommandHandler();
 
+  // Main
   public static void main(String[] args) {
     int port = 6379;
     try (Selector selector = Selector.open();
@@ -26,7 +27,8 @@ public class Main {
       serverChannel.register(selector, SelectionKey.OP_ACCEPT);
       System.out.println("Server started on port " + port);
 
-      // Event loop
+      // Event loop (to handle multiple clients at the same time without using
+      // multiple threads)
       while (true) {
 
         selector.select();

@@ -3,6 +3,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 
 public class RESPParser {
+
     // read length
     private Integer readLength(ByteBuffer buffer, char prefix) throws IOException {
         if (!buffer.hasRemaining()) {
