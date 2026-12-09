@@ -166,6 +166,17 @@ public class CommandHandler {
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
+            case "LPOP" -> {
+                if (tokens.length != 2) {
+                    yield "-ERR Wrong number of arguments for 'LPOP' command\r\n";
+                }
+                if (!listkey.containsKey(tokens[1]) || listkey.get(tokens[1]).size() == 0) {
+                    yield "$-1\r\n";
+                }
+                String rem = listkey.get(tokens[1]).removeFirst();
+                yield "$" + rem.length() + "\r\n" + rem + "\r\n";
+            }
+
             default -> "-ERR unknown command\r\n";
         };
     }
