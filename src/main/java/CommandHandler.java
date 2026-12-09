@@ -115,12 +115,12 @@ public class CommandHandler {
                 if (st >= listkey.get(tokens[1]).size() || st > end) {
                     yield "*0\r\n";
                 }
-                String resp = "*" + (end - st + 1) + "\r\n";
+                String resp = "*" + (Math.min(end, listkey.get(tokens[1]).size() - 1) - st + 1) + "\r\n";
                 for (int i = st; i <= end; i++) {
                     if (listkey.get(tokens[1]).size() == i) {
                         break;
                     }
-                    resp += "$" + listkey.get(tokens[1]).get(i).size() + "\r\n" + listkey.get(tokens[1]).get(i)
+                    resp += "$" + listkey.get(tokens[1]).get(i).length() + "\r\n" + listkey.get(tokens[1]).get(i)
                             + "\r\n";
                 }
                 yield resp;
