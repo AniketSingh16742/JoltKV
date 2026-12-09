@@ -156,6 +156,16 @@ public class CommandHandler {
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
+            case "LLEN" -> {
+                if (tokens.length != 2) {
+                    yield "-ERR Wrong number of arguments for 'LLEN' command\r\n";
+                }
+                if (!listkey.containsKey(tokens[1])) {
+                    yield ":0\r\n";
+                }
+                yield ":" + listkey.get(tokens[1]).size() + "\r\n";
+            }
+
             default -> "-ERR unknown command\r\n";
         };
     }
