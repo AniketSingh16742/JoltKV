@@ -89,14 +89,15 @@ public class CommandHandler {
             }
 
             case "RPUSH" -> {
-                if (tokens.length != 3) {
+                if (tokens.length < 3) {
                     yield "Wrong number of arguments for 'RPUSH' command\r\n";
                 }
-                if (listkey.containsKey(tokens[1])) {
-                    listkey.get(tokens[1]).add(tokens[2]);
-                } else {
+                int len = tokens.length;
+                if (!listkey.containskey(tokens[1])) {
                     listkey.put(tokens[1], new ArrayList<>());
-                    listkey.get(tokens[1]).add(tokens[2]);
+                }
+                for (int i = 2; i < len; i++) {
+                    listkey.get(tokens[1]).add(tokens[i]);
                 }
 
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
