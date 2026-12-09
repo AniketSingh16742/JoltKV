@@ -1,5 +1,6 @@
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 
@@ -21,7 +22,7 @@ public class CommandHandler {
     }
 
     private static final HashMap<String, RedisValue> map = new HashMap<>();
-    private static final HashMap<String, List<String>> listkey = new HashMap<>();
+    private static final HashMap<String, Deque<String>> listkey = new HashMap<>();
 
     public String handle(String[] tokens) {
         if (tokens == null || tokens.length == 0) {
@@ -94,7 +95,7 @@ public class CommandHandler {
                 }
                 int len = tokens.length;
                 if (!listkey.containsKey(tokens[1])) {
-                    listkey.put(tokens[1], new ArrayList<>());
+                    listkey.put(tokens[1], new ArrayDeque<>());
                 }
                 for (int i = 2; i < len; i++) {
                     listkey.get(tokens[1]).add(tokens[i]);
@@ -126,14 +127,33 @@ public class CommandHandler {
                     yield "*0\r\n";
                 }
                 String resp = "*" + (Math.min(end, listkey.get(tokens[1]).size() - 1) - st + 1) + "\r\n";
-                for (int i = st; i <= end; i++) {
-                    if (listkey.get(tokens[1]).size() == i) {
+                int i = 0;
+                for (String s : listkey.get(tokens[1])) {
+                    if (i > end) {
                         break;
                     }
-                    resp += "$" + listkey.get(tokens[1]).get(i).length() + "\r\n" + listkey.get(tokens[1]).get(i)
-                            + "\r\n";
+                    if (i >= st) {
+                        resp += "$" + s.length() + "\r\n" + s
+                                + "\r\n";
+                    }
+                    i++;
                 }
                 yield resp;
+            }
+
+            case "LPUSH" -> {
+                if (tokens.length < 3) {
+                    yield "-ERR Wrong number of arguments for 'LPUSH' command\r\n";
+                }
+                int len = tokens.length;
+                if (!listkey.containsKey(tokens[1])) {
+                    listkey.put(tokens[1], new ArrayDeque<>());
+                }
+                for (int i = 2; i < len; i++) {
+                    listkey.get(tokens[1]).addFirst(tokens[i]);
+                }
+
+                yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
             default -> "-ERR unknown command\r\n";
