@@ -104,19 +104,19 @@ public class CommandHandler {
             }
 
             case "LRANGE" -> {
-                if (tokens.length < 4) {
+                if (tokens.length != 4) {
                     yield "-ERR Wrong number of arguments for 'LRANGE' command\r\n";
                 }
-                int st = tokens[2];
-                int end = tokens[3];
-                if (!listkey.containsKey(tokens[1]) || listkey.get(tokens[1]).size() <= end) {
-                    yield "-ERR List not found\r\n";
-                }
-                if (listkey.get(tokens[1]).size() <= end) {
-                    yield "-ERR Not enough elements in the list\r\n";
+                int st = Integer.parseInt(tokens[2]);
+                int end = Integer.parseInt(tokens[3]);
+                if (!listkey.containsKey(tokens[1])) {
+                    yield "*0\r\n";
                 }
                 String resp = "*" + (end - st + 1) + "\r\n";
                 for (int i = st; i <= end; i++) {
+                    if (listkey.get(tokens[1]).size() == i) {
+                        break;
+                    }
                     resp += "$1\r\n" + listkey.get(tokens[1]).get(i) + "\r\n";
                 }
                 yield resp;
