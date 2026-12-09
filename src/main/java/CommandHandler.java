@@ -109,10 +109,10 @@ public class CommandHandler {
                 }
                 int st = Integer.parseInt(tokens[2]);
                 int end = Integer.parseInt(tokens[3]);
-                if (st >= list.size() || st > end) {
+                if (!listkey.containsKey(tokens[1])) {
                     yield "*0\r\n";
                 }
-                if (!listkey.containsKey(tokens[1])) {
+                if (st >= listkey.get(tokens[1]).size() || st > end) {
                     yield "*0\r\n";
                 }
                 String resp = "*" + (end - st + 1) + "\r\n";
