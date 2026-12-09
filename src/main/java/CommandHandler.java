@@ -109,6 +109,9 @@ public class CommandHandler {
                 }
                 int st = Integer.parseInt(tokens[2]);
                 int end = Integer.parseInt(tokens[3]);
+                if (st >= list.size() || st > end) {
+                    yield "*0\r\n";
+                }
                 if (!listkey.containsKey(tokens[1])) {
                     yield "*0\r\n";
                 }
