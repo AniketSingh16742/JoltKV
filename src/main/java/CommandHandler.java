@@ -1,5 +1,7 @@
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 
 public class CommandHandler {
 
@@ -19,6 +21,7 @@ public class CommandHandler {
     }
 
     private static final HashMap<String, RedisValue> map = new HashMap<>();
+    private static final HashMap<String, List<String>> listkey = new HashMap<>();
 
     public String handle(String[] tokens) {
         if (tokens == null || tokens.length == 0) {
@@ -83,6 +86,20 @@ public class CommandHandler {
                 }
                 yield "$" + map.get(k).value.getBytes(StandardCharsets.UTF_8).length + "\r\n" + map.get(k).value
                         + "\r\n";
+            }
+
+            case "RPUSH" -> {
+                if (tokens.length != 3) {
+                    yield "Wrong number of arguments for 'RPUSH' command\r\n";
+                }
+                if (listkey.containsKey(tokens[1])) {
+                    listkey.get(tokens[1]).add(tokens[2]);
+                } else {
+                    listkey.put(tokens[1], new ArrayList<>());
+                    listkey.get(tokens[1]).add(tokens[2]);
+                }
+
+                yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
             default -> "-ERR unknown command\r\n";
