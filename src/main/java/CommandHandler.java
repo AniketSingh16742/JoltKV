@@ -103,6 +103,25 @@ public class CommandHandler {
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
+            case "LRANGE" -> {
+                if (tokens.length < 4) {
+                    yield "-ERR Wrong number of arguments for 'LRANGE' command\r\n";
+                }
+                int st = tokens[2];
+                int end = tokens[3];
+                if (!listkey.containsKey(tokens[1]) || listkey.get(tokens[1]).size() <= end) {
+                    yield "-ERR List not found\r\n";
+                }
+                if (listkey.get(tokens[1]).size() <= end) {
+                    yield "-ERR Not enough elements in the list\r\n";
+                }
+                String resp = "*" + (end - st + 1) + "\r\n";
+                for (int i = st; i <= end; i++) {
+                    resp += "$1\r\n" + listkey.get(tokens[1]).get(i) + "\r\n";
+                }
+                yield resp;
+            }
+
             default -> "-ERR unknown command\r\n";
         };
     }
