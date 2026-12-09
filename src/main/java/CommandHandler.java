@@ -120,7 +120,8 @@ public class CommandHandler {
                     if (listkey.get(tokens[1]).size() == i) {
                         break;
                     }
-                    resp += "$1\r\n" + listkey.get(tokens[1]).get(i) + "\r\n";
+                    resp += "$" + listkey.get(tokens[1]).get(i).size() + "\r\n" + listkey.get(tokens[1]).get(i)
+                            + "\r\n";
                 }
                 yield resp;
             }
