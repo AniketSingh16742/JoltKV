@@ -90,10 +90,10 @@ public class CommandHandler {
 
             case "RPUSH" -> {
                 if (tokens.length < 3) {
-                    yield "Wrong number of arguments for 'RPUSH' command\r\n";
+                    yield "-ERR Wrong number of arguments for 'RPUSH' command\r\n";
                 }
                 int len = tokens.length;
-                if (!listkey.containskey(tokens[1])) {
+                if (!listkey.containsKey(tokens[1])) {
                     listkey.put(tokens[1], new ArrayList<>());
                 }
                 for (int i = 2; i < len; i++) {
