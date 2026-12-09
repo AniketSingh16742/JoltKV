@@ -109,6 +109,12 @@ public class CommandHandler {
                 }
                 int st = Integer.parseInt(tokens[2]);
                 int end = Integer.parseInt(tokens[3]);
+                if (st < 0) {
+                    st = listkey.get(tokens[1]).size() + st;
+                }
+                if (end < 0) {
+                    end = listkey.get(tokens[1]).size() + end;
+                }
                 if (!listkey.containsKey(tokens[1])) {
                     yield "*0\r\n";
                 }
