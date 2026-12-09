@@ -107,16 +107,20 @@ public class CommandHandler {
                 if (tokens.length != 4) {
                     yield "-ERR Wrong number of arguments for 'LRANGE' command\r\n";
                 }
+                if (!listkey.containsKey(tokens[1])) {
+                    yield "*0\r\n";
+                }
                 int st = Integer.parseInt(tokens[2]);
                 int end = Integer.parseInt(tokens[3]);
                 if (st < 0) {
                     st = listkey.get(tokens[1]).size() + st;
+                    if (st < 0) {
+                        st = 0;
+                    }
                 }
                 if (end < 0) {
                     end = listkey.get(tokens[1]).size() + end;
-                }
-                if (!listkey.containsKey(tokens[1])) {
-                    yield "*0\r\n";
+
                 }
                 if (st >= listkey.get(tokens[1]).size() || st > end) {
                     yield "*0\r\n";
