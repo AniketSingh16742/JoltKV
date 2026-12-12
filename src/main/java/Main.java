@@ -232,7 +232,7 @@ public class Main {
   }
 
   // process commands for handle read
-  public static void processCommands(SelectionKey key) {
+  public static void processCommands(SelectionKey key) throws IOException {
     ClientState state = (ClientState) key.attachment();
     ByteBuffer buffer = state.readBuffer;
     buffer.flip();
