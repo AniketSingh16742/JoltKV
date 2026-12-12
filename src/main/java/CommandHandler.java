@@ -89,6 +89,7 @@ public class CommandHandler {
                         + "\r\n";
             }
 
+            // RPUSH command
             case "RPUSH" -> {
                 if (tokens.length < 3) {
                     yield "-ERR Wrong number of arguments for 'RPUSH' command\r\n";
@@ -104,6 +105,7 @@ public class CommandHandler {
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
+            // Lrange command
             case "LRANGE" -> {
                 if (tokens.length != 4) {
                     yield "-ERR Wrong number of arguments for 'LRANGE' command\r\n";
@@ -141,6 +143,7 @@ public class CommandHandler {
                 yield resp;
             }
 
+            // Lpush command
             case "LPUSH" -> {
                 if (tokens.length < 3) {
                     yield "-ERR Wrong number of arguments for 'LPUSH' command\r\n";
@@ -156,6 +159,7 @@ public class CommandHandler {
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
+            // Llen command
             case "LLEN" -> {
                 if (tokens.length != 2) {
                     yield "-ERR Wrong number of arguments for 'LLEN' command\r\n";
@@ -166,12 +170,23 @@ public class CommandHandler {
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
+            // Lpop command
             case "LPOP" -> {
-                if (tokens.length != 2) {
+                if (tokens.length < 2 || tokens.length > 3) {
                     yield "-ERR Wrong number of arguments for 'LPOP' command\r\n";
                 }
                 if (!listkey.containsKey(tokens[1]) || listkey.get(tokens[1]).size() == 0) {
                     yield "$-1\r\n";
+                }
+                if (tokens.length > 2) {
+                    int n = Integer.parseInt(tokens[2]);
+                    String res = "*" + Math.min(n, listkey.get(tokens[1]).size()) + "\r\n";
+                    while (n != 0 && !listkey.get(tokens[1]).isEmpty()) {
+                        String s = listkey.get(tokens[1]).pop();
+                        res += s.length() + "\r\n" + s + "\r\n";
+                        n--;
+                    }
+                    yield res;
                 }
                 String rem = listkey.get(tokens[1]).removeFirst();
                 yield "$" + rem.length() + "\r\n" + rem + "\r\n";
