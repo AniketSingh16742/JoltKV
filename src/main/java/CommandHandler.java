@@ -24,6 +24,22 @@ public class CommandHandler {
     private static final HashMap<String, RedisValue> map = new HashMap<>();
     private static final HashMap<String, Deque<String>> listkey = new HashMap<>();
 
+    public String popForBlpop(String k) {
+        Deque<String> list = listkey.get(k);
+        if (list == null || list.isEmpty()) {
+            return null;
+        }
+        String element = list.removeFirst();
+        if (list.isEmpty()) {
+            listkey.remove(k);
+        }
+        return "*2\r\n"
+                + "$" + k.getBytes(StandardCharsets.UTF_8).length
+                + "\r\n" + k + "\r\n"
+                + "$" + element.getBytes(StandardCharsets.UTF_8).length
+                + "\r\n" + element + "\r\n";
+    }
+
     public String handle(String[] tokens) {
         if (tokens == null || tokens.length == 0) {
             return "-ERR empty command\r\n";
@@ -190,6 +206,17 @@ public class CommandHandler {
                 }
                 String rem = listkey.get(tokens[1]).removeFirst();
                 yield "$" + rem.length() + "\r\n" + rem + "\r\n";
+            }
+
+            // Blop command
+            case "BLPOP" -> {
+                if (tokens.length != 3) {
+                    yield "-ERR wrong number of arguments for 'blpop' command\r\n";
+                }
+                if (!tokens[2].equals("0")) {
+                    yield "-ERR only zero timeout is currently supported\r\n";
+                }
+                yield popForBlpop(tokens[1]);
             }
 
             default -> "-ERR unknown command\r\n";

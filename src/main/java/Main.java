@@ -12,6 +12,7 @@ public class Main {
   // parser and command handler
   static final RESPParser parser = new RESPParser();
   static final CommandHandler commandHandler = new CommandHandler();
+  static final HashMap<String, Deque<SelectionKey>> blockedClients = new HashMap<>();
 
   // Main
   public static void main(String[] args) {
@@ -81,12 +82,10 @@ public class Main {
 
   // Handle Read requests
   public static void handleRead(SelectionKey key) throws IOException {
-
     SocketChannel clientChannel = (SocketChannel) key.channel();
     ClientState state = (ClientState) key.attachment();
     ByteBuffer buffer = state.readBuffer;
-
-    // increase buffer size if it is full
+    // Increase buffer size if full
     if (!buffer.hasRemaining()) {
       if (buffer.capacity() >= 1024 * 1024) {
         throw new IOException("Request too large");
@@ -97,7 +96,6 @@ public class Main {
       state.readBuffer = newBuffer;
       buffer = newBuffer;
     }
-    // recieve incoming data
     int bytesRead = clientChannel.read(buffer);
     if (bytesRead == -1) {
       closeClient(key);
@@ -106,45 +104,44 @@ public class Main {
     if (bytesRead == 0) {
       return;
     }
-    // prepare buffer for parsing
-    buffer.flip();
-    ByteArrayOutputStream responses = new ByteArrayOutputStream();
-    // parse all avaliable complete commands
-    while (buffer.hasRemaining()) {
-
-      String[] tokens = parser.parse(buffer);
-
-      if (tokens == null) {
-        break;
-      }
-
-      String response = commandHandler.handle(tokens);
-      responses.writeBytes(
-          response.getBytes(StandardCharsets.UTF_8));
+    // Do not execute commands from a blocked client
+    if (state.blockedOn != null) {
+      return;
     }
-    // OUTSIDE the while loop
-    buffer.compact();
-    // OUTSIDE the while loop
-    if (responses.size() > 0) {
-      state.writeBuffer = ByteBuffer.wrap(responses.toByteArray());
-      key.interestOps(SelectionKey.OP_WRITE);
-    }
+    processCommands(key);
   }
 
+  // handle write
   public static void handleWrite(SelectionKey key) throws IOException {
 
     SocketChannel clientChannel = (SocketChannel) key.channel();
     ClientState state = (ClientState) key.attachment();
     clientChannel.write(state.writeBuffer);
-
     if (!state.writeBuffer.hasRemaining()) {
       state.writeBuffer = null;
       key.interestOps(SelectionKey.OP_READ);
+      // Process any commands already buffered for this client
+      if (state.blockedOn == null && state.readBuffer.position() > 0) {
+        processCommands(key);
+      }
     }
   }
 
   // Close Clients
   public static void closeClient(SelectionKey key) {
+
+    ClientState state = (ClientState) key.attachment();
+    if (state != null && state.blockedOn != null) {
+      String listName = state.blockedOn;
+      Deque<SelectionKey> waiting = blockedClients.get(listName);
+      if (waiting != null) {
+        waiting.remove(key);
+        if (waiting.isEmpty()) {
+          blockedClients.remove(listName);
+        }
+      }
+      state.blockedOn = null;
+    }
     key.cancel();
     try {
       key.channel().close();
@@ -158,5 +155,109 @@ public class Main {
   static class ClientState {
     ByteBuffer readBuffer = ByteBuffer.allocate(1024);
     ByteBuffer writeBuffer;
+
+    String blockedOn = null;
+  }
+
+  // blockedClient method
+  public static void blockClient(SelectionKey key, String listName) {
+
+    ClientState state = (ClientState) key.attachment();
+    state.blockedOn = listName;
+    if (!blockedClients.containsKey(listName)) {
+      blockedClients.put(listName, new ArrayDeque<>());
+    }
+    blockedClients.get(listName).addLast(key);
+
+  }
+
+  // queue response for blpop command
+  public static void queueResponse(SelectionKey key, byte[] response) {
+
+    if (!key.isValid() || response.length == 0) {
+      return;
+    }
+    ClientState state = (ClientState) key.attachment();
+    if (state.writeBuffer == null || !state.writeBuffer.hasRemaining()) {
+      state.writeBuffer = ByteBuffer.wrap(response);
+    } else {
+      // Preserve any existing unsent response
+      ByteBuffer newBuffer = ByteBuffer.allocate(state.writeBuffer.remaining() + response.length);
+      newBuffer.put(state.writeBuffer);
+      newBuffer.put(response);
+      newBuffer.flip();
+      state.writeBuffer = newBuffer;
+    }
+    key.interestOps(SelectionKey.OP_WRITE);
+  }
+
+  // method for unblocking blocked clients
+  public static void serveBlockedClients(String listName) {
+    Deque<SelectionKey> waiting = blockedClients.get(listName);
+    if (waiting == null) {
+      return;
+    }
+    while (!waiting.isEmpty()) {
+      // Get the oldest waiting client
+      SelectionKey clientKey = waiting.peekFirst();
+      // Remove invalid/disconnected clients
+      if (!clientKey.isValid()) {
+        waiting.removeFirst();
+        continue;
+      }
+      ClientState state = (ClientState) clientKey.attachment();
+      if (!listName.equals(state.blockedOn)) {
+        waiting.removeFirst();
+        continue;
+      }
+      // Try to pop an element from the list
+      String response = commandHandler.popForBlpop(listName);
+      // No more elements available
+      if (response == null) {
+        break;
+      }
+      // Remove the client from the waiting queue
+      waiting.removeFirst();
+      // Mark the client as unblocked
+      state.blockedOn = null;
+      // Schedule the response for this client
+      queueResponse(clientKey, response.getBytes(StandardCharsets.UTF_8));
+    }
+    if (waiting.isEmpty()) {
+      blockedClients.remove(listName);
+    }
+  }
+
+  // process commands for handle read
+  public static void processCommands(SelectionKey key) {
+    ClientState state = (ClientState) key.attachment();
+    ByteBuffer buffer = state.readBuffer;
+    buffer.flip();
+    ByteArrayOutputStream responses = new ByteArrayOutputStream();
+    while (buffer.hasRemaining()) {
+      String[] tokens = parser.parse(buffer);
+      if (tokens == null) {
+        break;
+      }
+      String response = commandHandler.handle(tokens);
+      // BLPOP needs to wait
+      if (response == null) {
+        blockClient(key, tokens[1]);
+        break;
+      }
+      responses.writeBytes(response.getBytes(StandardCharsets.UTF_8));
+      // A push operation may unblock waiting clients
+      if (tokens.length >= 3 &&
+          (tokens[0].equalsIgnoreCase("RPUSH") ||
+              tokens[0].equalsIgnoreCase("LPUSH"))
+          &&
+          response.startsWith(":")) {
+        serveBlockedClients(tokens[1]);
+      }
+    }
+    buffer.compact();
+    if (responses.size() > 0) {
+      queueResponse(key, responses.toByteArray());
+    }
   }
 }
