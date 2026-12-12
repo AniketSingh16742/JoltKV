@@ -183,7 +183,7 @@ public class CommandHandler {
                     String res = "*" + Math.min(n, listkey.get(tokens[1]).size()) + "\r\n";
                     while (n != 0 && !listkey.get(tokens[1]).isEmpty()) {
                         String s = listkey.get(tokens[1]).pop();
-                        res += s.length() + "\r\n" + s + "\r\n";
+                        res += "$" + s.length() + "\r\n" + s + "\r\n";
                         n--;
                     }
                     yield res;
