@@ -9,6 +9,7 @@ import java.util.Iterator;
 import java.util.HashMap;
 import java.util.Deque;
 import java.util.ArrayDeque;
+import java.util.Map;
 
 public class Main {
 
@@ -160,18 +161,21 @@ public class Main {
     ByteBuffer writeBuffer;
 
     String blockedOn = null;
+    long blockedAtNanos = 0;
+    long timeoutNanos = 0;
   }
 
   // blockedClient method
-  public static void blockClient(SelectionKey key, String listName) {
+  public static void blockClient(SelectionKey key, String listName, double timeout) {
 
     ClientState state = (ClientState) key.attachment();
     state.blockedOn = listName;
+    state.blockedAtNanos = System.nanoTime();
+    state.timeoutNanos = (long) Math.ceil(timeout * 1_000_000_000);
     if (!blockedClients.containsKey(listName)) {
       blockedClients.put(listName, new ArrayDeque<>());
     }
     blockedClients.get(listName).addLast(key);
-
   }
 
   // queue response for blpop command
@@ -196,6 +200,8 @@ public class Main {
 
   // method for unblocking blocked clients
   public static void serveBlockedClients(String listName) {
+
+    checkTimeouts();
     Deque<SelectionKey> waiting = blockedClients.get(listName);
     if (waiting == null) {
       return;
@@ -223,6 +229,7 @@ public class Main {
       waiting.removeFirst();
       // Mark the client as unblocked
       state.blockedOn = null;
+      state.timeoutNanos = 0;
       // Schedule the response for this client
       queueResponse(clientKey, response.getBytes(StandardCharsets.UTF_8));
     }
@@ -245,7 +252,8 @@ public class Main {
       String response = commandHandler.handle(tokens);
       // BLPOP needs to wait
       if (response == null) {
-        blockClient(key, tokens[1]);
+        double timeout = Double.parseDouble(tokens[2]);
+        blockClient(key, tokens[1], timeout);
         break;
       }
       responses.writeBytes(response.getBytes(StandardCharsets.UTF_8));
@@ -262,5 +270,54 @@ public class Main {
     if (responses.size() > 0) {
       queueResponse(key, responses.toByteArray());
     }
+  }
+
+  // check timeouts
+  public static long checkTimeouts() {
+    long now = System.nanoTime();
+    long minRemaining = Long.MAX_VALUE;
+    boolean hasTimedClient = false;
+    Iterator<Map.Entry<String, Deque<SelectionKey>>> mapIterator = blockedClients.entrySet().iterator();
+
+    while (mapIterator.hasNext()) {
+      Map.Entry<String, Deque<SelectionKey>> entry = mapIterator.next();
+      Deque<SelectionKey> waiting = entry.getValue();
+      Iterator<SelectionKey> clientIterator = waiting.iterator();
+      while (clientIterator.hasNext()) {
+        SelectionKey key = clientIterator.next();
+        // Remove disconnected clients
+        if (!key.isValid()) {
+          clientIterator.remove();
+          continue;
+        }
+        ClientState state = (ClientState) key.attachment();
+        // Ignore indefinitely blocked clients
+        if (state.timeoutNanos == 0) {
+          continue;
+        }
+        long elapsed = now - state.blockedAtNanos;
+        long remaining = state.timeoutNanos - elapsed;
+        // Timeout has expired
+        if (remaining <= 0) {
+          clientIterator.remove();
+          state.blockedOn = null;
+          state.timeoutNanos = 0;
+          queueResponse(key, "*-1\r\n".getBytes(StandardCharsets.UTF_8));
+        } else {
+          hasTimedClient = true;
+          minRemaining = Math.min(minRemaining, remaining);
+        }
+      }
+      // Remove empty waiting queues
+      if (waiting.isEmpty()) {
+        mapIterator.remove();
+      }
+    }
+    // No finite timeout exists
+    if (!hasTimedClient) {
+      return 0;
+    }
+    // Convert nanoseconds to milliseconds, rounding upwards
+    return 1 + (minRemaining - 1) / 1_000_000;
   }
 }

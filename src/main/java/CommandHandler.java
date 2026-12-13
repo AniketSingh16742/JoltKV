@@ -213,9 +213,16 @@ public class CommandHandler {
                 if (tokens.length != 3) {
                     yield "-ERR wrong number of arguments for 'blpop' command\r\n";
                 }
-                if (!tokens[2].equals("0")) {
-                    yield "-ERR only zero timeout is currently supported\r\n";
+                double timeout;
+                try {
+                    timeout = Double.parseDouble(tokens[2]);
+                } catch (NumberFormatException e) {
+                    yield "-ERR timeout is not a float or out of range\r\n";
                 }
+                if (!Double.isFinite(timeout) || timeout < 0) {
+                    yield "-ERR timeout is not a valid non-negative number\r\n";
+                }
+
                 yield popForBlpop(tokens[1]);
             }
 
