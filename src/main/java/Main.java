@@ -35,12 +35,17 @@ public class Main {
       // Event loop (to handle multiple clients at the same time without using
       // multiple threads)
       while (true) {
-
-        selector.select();
+        // Check expired clients and find the nearest timeout
+        long waitMillis = checkTimeouts();
+        if (waitMillis == 0) {
+          selector.select();
+        } else {
+          selector.select(waitMillis);
+        }
+        // Check whether any timeout expired during selection
+        checkTimeouts();
         Iterator<SelectionKey> iterator = selector.selectedKeys().iterator();
-
         while (iterator.hasNext()) {
-
           SelectionKey key = iterator.next();
           iterator.remove();
           if (!key.isValid()) {
@@ -59,7 +64,6 @@ public class Main {
               closeClient(key);
             }
           }
-
         }
       }
     } catch (IOException e) {
