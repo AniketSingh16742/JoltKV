@@ -226,6 +226,22 @@ public class CommandHandler {
                 yield popForBlpop(tokens[1]);
             }
 
+            // INCR command
+            case "INCR" -> {
+                if (tokens.length != 2) {
+                    yield "-ERR wrong number of arguments for 'INCR' command\r\n";
+                }
+                if (!map.containsKey(tokens[1])) {
+                    yield "-ERR key not present\r\n";
+                }
+                int i = Integer.parseInt(map.get(tokens[1]));
+                i++;
+                String s = "";
+                s = s + i;
+                map.put(tokens[1], s);
+                yield ":" + i + "\r\n";
+            }
+
             default -> "-ERR unknown command\r\n";
         };
     }
