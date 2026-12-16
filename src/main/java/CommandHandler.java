@@ -237,10 +237,13 @@ public class CommandHandler {
                     map.put(tokens[1], r);
                     yield ":1\r\n";
                 }
-                for (int i = 0; i < map.get(tokens[1]).value.length(); i++) {
-                    char c = map.get(tokens[1]).value.charAt(i);
-                    if (c < '0' || c > '9' || !(i == 0 && c == '-')) {
-                        yield "-ERR value is not an integer or out of range";
+                String value = map.get(tokens[1]).value;
+                for (int i = 0; i < value.length(); i++) {
+                    char c = value.charAt(i);
+                    boolean isDigit = c >= '0' && c <= '9';
+                    boolean isLeadingMinus = i == 0 && c == '-';
+                    if (!isDigit && !isLeadingMinus) {
+                        yield "-ERR value is not an integer or out of range\r\n";
                     }
                 }
                 int i = Integer.parseInt(map.get(tokens[1]).value);
