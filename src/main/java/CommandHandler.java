@@ -237,6 +237,12 @@ public class CommandHandler {
                     map.put(tokens[1], r);
                     yield ":1\r\n";
                 }
+                for(int i=0;i<map.get(tokens[1]).size(),i++){
+                    char c=map.get(tokens[1]).charAt(i);
+                    if(c<'0' || c>'9'){
+                        yield "-ERR value is not an integer or out of range";
+                    }
+                }
                 int i = Integer.parseInt(map.get(tokens[1]).value);
                 i++;
                 String s = "";
