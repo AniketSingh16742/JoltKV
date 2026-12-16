@@ -234,7 +234,7 @@ public class CommandHandler {
                 if (!map.containsKey(tokens[1])) {
                     yield "-ERR key not present\r\n";
                 }
-                int i = Integer.parseInt(map.get(tokens[1]));
+                int i = Integer.parseInt(map.get(tokens[1]).value);
                 i++;
                 String s = "";
                 s = s + i;
