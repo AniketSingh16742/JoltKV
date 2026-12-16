@@ -232,7 +232,10 @@ public class CommandHandler {
                     yield "-ERR wrong number of arguments for 'INCR' command\r\n";
                 }
                 if (!map.containsKey(tokens[1])) {
-                    yield "-ERR key not present\r\n";
+                    String s = "1";
+                    RedisValue r = new RedisValue(s, -1);
+                    map.put(tokens[1], r);
+                    yield ":1\r\n";
                 }
                 int i = Integer.parseInt(map.get(tokens[1]).value);
                 i++;
