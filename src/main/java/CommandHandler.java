@@ -239,7 +239,7 @@ public class CommandHandler {
                 }
                 for (int i = 0; i < map.get(tokens[1]).value.length(); i++) {
                     char c = map.get(tokens[1]).value.charAt(i);
-                    if (c < '0' || c > '9' || (i == 0 && c == '-')) {
+                    if (c < '0' || c > '9' || !(i == 0 && c == '-')) {
                         yield "-ERR value is not an integer or out of range";
                     }
                 }
