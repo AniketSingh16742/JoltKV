@@ -242,6 +242,7 @@ public class CommandHandler {
                 String s = "";
                 s = s + i;
                 RedisValue r = new RedisValue(s, map.get(tokens[1]).expTime);
+                map.put(tokens[1], r);
                 yield ":" + i + "\r\n";
             }
 
