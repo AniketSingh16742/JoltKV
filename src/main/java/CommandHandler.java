@@ -47,7 +47,7 @@ public class CommandHandler {
         String command = tokens[0].toUpperCase();
 
         // MULTI command
-        if (command.equals("MUTI")) {
+        if (command.equals("MULTI")) {
             if (state.inTransaction) {
                 return "-ERR MULTI calls can not be nested\r\n";
             }
@@ -285,15 +285,6 @@ public class CommandHandler {
                 RedisValue r = new RedisValue(s, map.get(tokens[1]).expTime);
                 map.put(tokens[1], r);
                 yield ":" + i + "\r\n";
-            }
-
-            // MULTI command
-            case "MULTI" -> {
-                if (state.inTransaction) {
-                    yield "-ERR MULTI calls can not be nested\r\n";
-                }
-                state.inTransaction = true;
-                yield "+OK\r\n";
             }
 
             default -> "-ERR unknown command\r\n";
