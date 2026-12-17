@@ -257,10 +257,10 @@ public class CommandHandler {
 
             // MULTI command
             case "MULTI" -> {
-                if (state.inTransaction) {
-                    yield "-ERR MULTI calls can not be nested\r\n";
-                }
-                state.inTransaction = true;
+                // if (state.inTransaction) {
+                // yield "-ERR MULTI calls can not be nested\r\n";
+                // }
+                // state.inTransaction = true;
                 yield "+OK\r\n";
             }
 
