@@ -255,7 +255,7 @@ public class Main {
       if (tokens == null) {
         break;
       }
-      String response = commandHandler.handle(tokens);
+      String response = commandHandler.handle(tokens, state);
       // BLPOP needs to wait
       if (response == null) {
         double timeout = Double.parseDouble(tokens[2]);

@@ -40,11 +40,43 @@ public class CommandHandler {
                 + "\r\n" + element + "\r\n";
     }
 
-    public String handle(String[] tokens) {
+    public String handle(String[] tokens, ClientState state) {
         if (tokens == null || tokens.length == 0) {
             return "-ERR empty command\r\n";
         }
         String command = tokens[0].toUpperCase();
+
+        // MULTI command
+        if (command.equals("MUTI")) {
+            if (state.inTransaction) {
+                return "-ERR MULTI calls can not be nested\r\n";
+            }
+            state.inTransaction = true;
+            return "+OK\r\n";
+        }
+
+        // EXEC command
+        if (command.equals("EXEC")) {
+            if (!state.inTransaction) {
+                return "-ERR EXEC without MULTI\r\n";
+            }
+            state.inTransaction = false;
+            StringBuilder response = new StringBuilder();
+            response.append("*").append(state.transactionQueue.size()).append("\r\n");
+
+            while (!state.transactionQueue.isEmpty()) {
+                String[] cmd = state.transactionQueue.pollFirst();
+                response.append(handle(cmd, state));
+            }
+            return response.toString();
+        }
+
+        // if MULTI command is already given
+        if (state.inTransaction) {
+            state.transactionQueue.addLast(tokens);
+            return "+QUEUED\r\n";
+        }
+
         return switch (command) {
             // PING command
             case "PING" -> "+PONG\r\n";
@@ -257,10 +289,10 @@ public class CommandHandler {
 
             // MULTI command
             case "MULTI" -> {
-                // if (state.inTransaction) {
-                // yield "-ERR MULTI calls can not be nested\r\n";
-                // }
-                // state.inTransaction = true;
+                if (state.inTransaction) {
+                    yield "-ERR MULTI calls can not be nested\r\n";
+                }
+                state.inTransaction = true;
                 yield "+OK\r\n";
             }
 
