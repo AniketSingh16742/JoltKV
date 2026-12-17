@@ -71,6 +71,16 @@ public class CommandHandler {
             return response.toString();
         }
 
+        // DISCARD command
+        if (command.equals("DISCARD")) {
+            if (!state.inTransaction) {
+                return "-ERR EXEC without MULTI\r\n";
+            }
+            state.inTransaction = false;
+            state.transactionQueue = new ArrayDeque<>();
+            return "+OK\r\n";
+        }
+
         // if MULTI command is already given
         if (state.inTransaction) {
             state.transactionQueue.addLast(tokens);
