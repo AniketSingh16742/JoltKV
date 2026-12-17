@@ -40,7 +40,7 @@ public class CommandHandler {
                 + "\r\n" + element + "\r\n";
     }
 
-    public String handle(String[] tokens, ClientState state) {
+    public String handle(String[] tokens, Main.ClientState state) {
         if (tokens == null || tokens.length == 0) {
             return "-ERR empty command\r\n";
         }
