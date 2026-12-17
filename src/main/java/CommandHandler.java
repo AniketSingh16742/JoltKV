@@ -74,7 +74,7 @@ public class CommandHandler {
         // DISCARD command
         if (command.equals("DISCARD")) {
             if (!state.inTransaction) {
-                return "-ERR EXEC without MULTI\r\n";
+                return "-ERR DISCARD without MULTI\r\n";
             }
             state.inTransaction = false;
             state.transactionQueue = new ArrayDeque<>();
