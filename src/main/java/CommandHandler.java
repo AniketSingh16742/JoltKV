@@ -297,6 +297,13 @@ public class CommandHandler {
                 yield ":" + i + "\r\n";
             }
 
+            case "WATCH" -> {
+                if (tokens.length != 2) {
+                    yield "-ERR wrong number of arguments for 'WATCH' command\r\n";
+                }
+                yield "+OK\r\n";
+            }
+
             default -> "-ERR unknown command\r\n";
         };
     }
