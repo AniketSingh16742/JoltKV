@@ -141,6 +141,8 @@ public class Main {
 
     ClientState state = (ClientState) key.attachment();
     if (state != null && state.blockedOn != null) {
+
+      commandHandler.clearWatchState(state);
       String listName = state.blockedOn;
       Deque<SelectionKey> waiting = blockedClients.get(listName);
       if (waiting != null) {
@@ -165,6 +167,7 @@ public class Main {
     boolean inTransaction = false;
     Deque<String[]> transactionQueue = new ArrayDeque<>();
     HashSet<String> watchedKeys = new HashSet<>();
+    boolean watchDirty = false;
     ByteBuffer readBuffer = ByteBuffer.allocate(1024);
     ByteBuffer writeBuffer;
 

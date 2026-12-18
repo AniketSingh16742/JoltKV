@@ -3,6 +3,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
+import java.util.*;
 
 public class CommandHandler {
 
@@ -23,6 +24,7 @@ public class CommandHandler {
 
     private static final HashMap<String, RedisValue> map = new HashMap<>();
     private static final HashMap<String, Deque<String>> listkey = new HashMap<>();
+    private static final HashMap<String, Set<Main.ClientState>> watchers = new HashMap<>();
 
     public String popForBlpop(String k) {
         Deque<String> list = listkey.get(k);
@@ -30,6 +32,7 @@ public class CommandHandler {
             return null;
         }
         String element = list.removeFirst();
+        markKeyModified(tokens[1]);
         if (list.isEmpty()) {
             listkey.remove(k);
         }
@@ -38,6 +41,33 @@ public class CommandHandler {
                 + "\r\n" + k + "\r\n"
                 + "$" + element.getBytes(StandardCharsets.UTF_8).length
                 + "\r\n" + element + "\r\n";
+    }
+
+    // method to mark the clients dirty
+    private void markKeyModified(String key) {
+        Set<Main.ClientState> clients = watchers.get(key);
+        if (clients == null) {
+            return;
+        }
+        for (Main.ClientState client : clients) {
+            client.watchDirty = true;
+        }
+    }
+
+    // method to clear watch state
+    public void clearWatchState(Main.ClientState state) {
+        for (String key : state.watchedKeys) {
+            Set<Main.ClientState> clients = watchers.get(key);
+            if (clients != null) {
+                clients.remove(state);
+
+                if (clients.isEmpty()) {
+                    watchers.remove(key);
+                }
+            }
+        }
+        state.watchedKeys.clear();
+        state.watchDirty = false;
     }
 
     public String handle(String[] tokens, Main.ClientState state) {
@@ -61,6 +91,15 @@ public class CommandHandler {
                 return "-ERR EXEC without MULTI\r\n";
             }
             state.inTransaction = false;
+            // Abort transaction if a watched key was modified
+            if (state.watchDirty) {
+                state.transactionQueue.clear();
+                clearWatchState(state);
+
+                return "*-1\r\n";
+            }
+            // Transaction can proceed successfully
+            clearWatchState(state);
             StringBuilder response = new StringBuilder();
             response.append("*").append(state.transactionQueue.size()).append("\r\n");
 
@@ -77,7 +116,8 @@ public class CommandHandler {
                 return "-ERR DISCARD without MULTI\r\n";
             }
             state.inTransaction = false;
-            state.transactionQueue = new ArrayDeque<>();
+            state.transactionQueue.clear();
+            clearWatchState(state);
             return "+OK\r\n";
         }
 
@@ -108,6 +148,7 @@ public class CommandHandler {
                                 Long.parseLong(tokens[4]) * 1000L);
 
                         map.put(k, val);
+                        markKeyModified(k);
                         yield "+OK\r\n";
                     } else if (tokens[3].equalsIgnoreCase("PX")) {
                         String k = tokens[1];
@@ -115,6 +156,7 @@ public class CommandHandler {
                                 Long.parseLong(tokens[4]));
 
                         map.put(k, val);
+                        markKeyModified(k);
                         yield "+OK\r\n";
                     } else {
                         yield "-ERR this argument is not supported with 'SET' command\r\n";
@@ -126,6 +168,7 @@ public class CommandHandler {
                 String k = tokens[1];
                 RedisValue val = new RedisValue(tokens[2], -1);
                 map.put(k, val);
+                markKeyModified(k);
                 yield "+OK\r\n";
             }
 
@@ -159,7 +202,7 @@ public class CommandHandler {
                 for (int i = 2; i < len; i++) {
                     listkey.get(tokens[1]).add(tokens[i]);
                 }
-
+                markKeyModified(tokens[1]);
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
@@ -213,7 +256,7 @@ public class CommandHandler {
                 for (int i = 2; i < len; i++) {
                     listkey.get(tokens[1]).addFirst(tokens[i]);
                 }
-
+                markKeyModified(tokens[1]);
                 yield ":" + listkey.get(tokens[1]).size() + "\r\n";
             }
 
@@ -244,8 +287,12 @@ public class CommandHandler {
                         res += "$" + s.length() + "\r\n" + s + "\r\n";
                         n--;
                     }
+                    if (count > 0) {
+                        markKeyModified(tokens[1]);
+                    }
                     yield res;
                 }
+                markKeyModified(tokens[1]);
                 String rem = listkey.get(tokens[1]).removeFirst();
                 yield "$" + rem.length() + "\r\n" + rem + "\r\n";
             }
@@ -264,7 +311,6 @@ public class CommandHandler {
                 if (!Double.isFinite(timeout) || timeout < 0) {
                     yield "-ERR timeout is not a valid non-negative number\r\n";
                 }
-
                 yield popForBlpop(tokens[1]);
             }
 
@@ -277,6 +323,7 @@ public class CommandHandler {
                     String s = "1";
                     RedisValue r = new RedisValue(s, -1);
                     map.put(tokens[1], r);
+                    markKeyModified(tokens[1]);
                     yield ":1\r\n";
                 }
                 String value = map.get(tokens[1]).value;
@@ -293,6 +340,7 @@ public class CommandHandler {
                 String s = "";
                 s = s + i;
                 RedisValue r = new RedisValue(s, map.get(tokens[1]).expTime);
+                markKeyModified(tokens[1]);
                 map.put(tokens[1], r);
                 yield ":" + i + "\r\n";
             }
@@ -305,7 +353,9 @@ public class CommandHandler {
                     yield "-ERR wrong number of arguments for 'WATCH' command\r\n";
                 }
                 for (int i = 1; i < tokens.length; i++) {
-                    state.watchedKeys.add(tokens[i]);
+                    String key = tokens[i];
+                    state.watchedKeys.add(key);
+                    watchers.computeIfAbsent(key, k -> new HashSet<>()).add(state);
                 }
                 yield "+OK\r\n";
             }
