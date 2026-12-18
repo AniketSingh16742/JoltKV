@@ -32,7 +32,7 @@ public class CommandHandler {
             return null;
         }
         String element = list.removeFirst();
-        markKeyModified(tokens[1]);
+        markKeyModified(k);
         if (list.isEmpty()) {
             listkey.remove(k);
         }
@@ -281,7 +281,11 @@ public class CommandHandler {
                 }
                 if (tokens.length > 2) {
                     int n = Integer.parseInt(tokens[2]);
-                    String res = "*" + Math.min(n, listkey.get(tokens[1]).size()) + "\r\n";
+                    if (n < 0) {
+                        yield "-ERR value is out of range\r\n";
+                    }
+                    int count = Math.min(n, listkey.get(tokens[1]).size());
+                    String res = "*" + count + "\r\n";
                     while (n != 0 && !listkey.get(tokens[1]).isEmpty()) {
                         String s = listkey.get(tokens[1]).pop();
                         res += "$" + s.length() + "\r\n" + s + "\r\n";
