@@ -163,6 +163,7 @@ public class Main {
   static class ClientState {
     boolean inTransaction = false;
     Deque<String[]> transactionQueue = new ArrayDeque<>();
+    HashSet<String> watchedKeys = new HashSet<>();
     ByteBuffer readBuffer = ByteBuffer.allocate(1024);
     ByteBuffer writeBuffer;
 

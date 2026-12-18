@@ -82,7 +82,7 @@ public class CommandHandler {
         }
 
         // if MULTI command is already given
-        if (state.inTransaction) {
+        if (state.inTransaction && !command.equals("WATCH")) {
             state.transactionQueue.addLast(tokens);
             return "+QUEUED\r\n";
         }
@@ -298,8 +298,14 @@ public class CommandHandler {
             }
 
             case "WATCH" -> {
-                if (tokens.length != 2) {
+                if (state.inTransaction) {
+                    yield "-ERR WATCH inside MULTI is not allowed\r\n";
+                }
+                if (tokens.length < 2) {
                     yield "-ERR wrong number of arguments for 'WATCH' command\r\n";
+                }
+                for (int i = 1; i < tokens.length; i++) {
+                    state.watchedKeys.add(tokens[i]);
                 }
                 yield "+OK\r\n";
             }
