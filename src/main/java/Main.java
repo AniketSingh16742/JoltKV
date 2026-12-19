@@ -22,6 +22,13 @@ public class Main {
   // Main
   public static void main(String[] args) {
     int port = 6379;
+
+    for (int i = 0; i < args.length; i++) {
+      if (args[i].equals("--port") && i + 1 < args.length) {
+        port = Integer.parseInt(args[++i]);
+      }
+    }
+
     try (Selector selector = Selector.open();
         ServerSocketChannel serverChannel = ServerSocketChannel.open()) {
 
