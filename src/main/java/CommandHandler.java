@@ -349,6 +349,7 @@ public class CommandHandler {
                 yield ":" + i + "\r\n";
             }
 
+            // watch command
             case "WATCH" -> {
                 if (state.inTransaction) {
                     yield "-ERR WATCH inside MULTI is not allowed\r\n";
@@ -361,6 +362,13 @@ public class CommandHandler {
                     state.watchedKeys.add(key);
                     watchers.computeIfAbsent(key, k -> new HashSet<>()).add(state);
                 }
+                yield "+OK\r\n";
+            }
+
+            // unwatch command
+            case "UNWATCH" -> {
+                state.watchedKeys.clear();
+                state.watchDirty = false;
                 yield "+OK\r\n";
             }
 
