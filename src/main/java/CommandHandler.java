@@ -25,6 +25,7 @@ public class CommandHandler {
     private static final HashMap<String, RedisValue> map = new HashMap<>();
     private static final HashMap<String, Deque<String>> listkey = new HashMap<>();
     private static final HashMap<String, Set<Main.ClientState>> watchers = new HashMap<>();
+    static String role = "master";
 
     public String popForBlpop(String k) {
         Deque<String> list = listkey.get(k);
@@ -370,6 +371,12 @@ public class CommandHandler {
                 state.watchedKeys.clear();
                 state.watchDirty = false;
                 yield "+OK\r\n";
+            }
+
+            // INFO command
+            case "INFO" -> {
+                String info = "role:" + role;
+                yield "$" + info.getBytes(StandardCharsets.UTF_8).length + "\r\n" + info + "\r\n";
             }
 
             default -> "-ERR unknown command\r\n";
