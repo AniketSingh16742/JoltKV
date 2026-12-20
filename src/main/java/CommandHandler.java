@@ -374,7 +374,9 @@ public class CommandHandler {
 
             // INFO command
             case "INFO" -> {
-                String info = "role:" + Main.role;
+                String info = "role:" + Main.role + "\r\n"
+                        + "master_replid:" + Main.masterReplId + "\r\n"
+                        + "master_repl_offset:" + Main.masterReplOffset + "\r\n";
                 yield "$" + info.getBytes(StandardCharsets.UTF_8).length + "\r\n" + info + "\r\n";
             }
 

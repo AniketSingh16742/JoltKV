@@ -19,6 +19,8 @@ public class Main {
   static final CommandHandler commandHandler = new CommandHandler();
   static final HashMap<String, Deque<SelectionKey>> blockedClients = new HashMap<>();
   public static String role = "master";
+  public static String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
+  public static long masterReplOffset = 0;
 
   // Main
   public static void main(String[] args) {
