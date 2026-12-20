@@ -18,6 +18,7 @@ public class Main {
   static final RESPParser parser = new RESPParser();
   static final CommandHandler commandHandler = new CommandHandler();
   static final HashMap<String, Deque<SelectionKey>> blockedClients = new HashMap<>();
+  public static String role = "master";
 
   // Main
   public static void main(String[] args) {
