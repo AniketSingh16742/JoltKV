@@ -21,6 +21,9 @@ public class Main {
   public static String role = "master";
   public static String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
   public static long masterReplOffset = 0;
+  public static String masterHost;
+  public static int masterPort;
+  public static SocketChannel masterChannel;
 
   // Main
   public static void main(String[] args) {
@@ -31,9 +34,20 @@ public class Main {
       if (args[i].equals("--port") && i + 1 < args.length) {
         port = Integer.parseInt(args[++i]);
       }
+
       if (args[i].equals("--replicaof") && i + 1 < args.length) {
         role = "slave";
-        i++;
+        String[] address = args[++i].split("\\s+");
+        masterHost = address[0];
+        masterPort = Integer.parseInt(address[1]);
+      }
+    }
+
+    if (role.equals("slave")) {
+      try {
+        connectToMaster();
+      } catch (IOException e) {
+        System.out.println("Master connection failed: " + e.getMessage());
       }
     }
 
@@ -345,5 +359,18 @@ public class Main {
     }
     // Convert nanoseconds to milliseconds, rounding upwards
     return 1 + (minRemaining - 1) / 1_000_000;
+  }
+
+  // Handshake method for connecting to master
+  public static void connectMaster() throws IOException{
+
+    masterChannel=SocketChannel.open();
+    masterChannel.connect(new InetSocketAddress(masterHost,masterPort));
+    String ping = "*1\r\n$4\r\nPING\r\n";
+    ByteBuffer buffer=ByteBuffer.wrap(ping.getBytes(StandardCharsets.UTF_8));
+
+    whild(buffer.hasRemaining()){
+      masterChannel.write(buffer);
+    }
   }
 }
