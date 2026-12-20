@@ -362,14 +362,15 @@ public class Main {
   }
 
   // Handshake method for connecting to master
-  public static void connectMaster() throws IOException{
+  public static void connectToMaster() throws IOException {
 
-    masterChannel=SocketChannel.open();
-    masterChannel.connect(new InetSocketAddress(masterHost,masterPort));
+    masterChannel = SocketChannel.open();
+    masterChannel.connect(new InetSocketAddress(masterHost, masterPort));
+
     String ping = "*1\r\n$4\r\nPING\r\n";
-    ByteBuffer buffer=ByteBuffer.wrap(ping.getBytes(StandardCharsets.UTF_8));
+    ByteBuffer buffer = ByteBuffer.wrap(ping.getBytes(StandardCharsets.UTF_8));
 
-    whild(buffer.hasRemaining()){
+    while (buffer.hasRemaining()) {
       masterChannel.write(buffer);
     }
   }
