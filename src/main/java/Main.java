@@ -403,7 +403,7 @@ public class Main {
           .append("\r\n");
     }
     ByteBuffer buffer = ByteBuffer.wrap(resp.toString().getBytes(StandardCharsets.UTF_8));
-R
+
     while (buffer.hasRemaining()) {
       masterChannel.write(buffer);
     }
