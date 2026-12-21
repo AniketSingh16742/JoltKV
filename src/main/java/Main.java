@@ -45,7 +45,7 @@ public class Main {
 
     if (role.equals("slave")) {
       try {
-        connectToMaster();
+        connectToMaster(port);
       } catch (IOException e) {
         System.out.println("Master connection failed: " + e.getMessage());
       }
@@ -362,16 +362,69 @@ public class Main {
   }
 
   // Handshake method for connecting to master
-  public static void connectToMaster() throws IOException {
+  public static void connectToMaster(int port) throws IOException {
 
     masterChannel = SocketChannel.open();
     masterChannel.connect(new InetSocketAddress(masterHost, masterPort));
+    // Step 1: PING
+    sendCommand("PING");
+    if (!readResponse().equals("+PONG\r\n")) {
+      throw new IOException("Expected PONG from master");
+    }
+    // Step 2: REPLCONF listening-port
+    sendCommand("REPLCONF", "listening-port", String.valueOf(port));
+    if (!readResponse().equals("+OK\r\n")) {
+      throw new IOException("REPLCONF listening-port failed");
+    }
+    // Step 3: REPLCONF capa psync2
+    sendCommand("REPLCONF", "capa", "psync2");
+    if (!readResponse().equals("+OK\r\n")) {
+      throw new IOException("REPLCONF capa failed");
+    }
+  }
 
-    String ping = "*1\r\n$4\r\nPING\r\n";
-    ByteBuffer buffer = ByteBuffer.wrap(ping.getBytes(StandardCharsets.UTF_8));
+  // function to write resp commands from slave to master
+  public static void sendCommand(String... args) throws IOException {
+
+    StringBuilder resp = new StringBuilder();
+    resp.append("*").append(args.length).append("\r\n");
+
+    for (String arg : args) {
+      resp.append("$")
+          .append(arg.getBytes(StandardCharsets.UTF_8).length)
+          .append("\r\n")
+          .append(arg)
+          .append("\r\n");
+    }
+    ByteBuffer buffer = ByteBuffer.wrap(resp.toString().getBytes(StandardCharsets.UTF_8));
 
     while (buffer.hasRemaining()) {
       masterChannel.write(buffer);
+    }
+  }
+
+  // method ot read the Master's response
+  public static String readResponse() throws IOException {
+
+    ByteBuffer buffer = ByteBuffer.allocate(1);
+    StringBuilder response = new StringBuilder();
+
+    while (true) {
+      buffer.clear();
+      int bytesRead = masterChannel.read(buffer);
+      if (bytesRead == -1) {
+        throw new IOException("Master disconnected");
+      }
+      if (bytesRead == 0) {
+        continue;
+      }
+
+      buffer.flip();
+      char c = (char) buffer.get();
+      response.append(c);
+      if (c == '\n') {
+        return response.toString();
+      }
     }
   }
 }
