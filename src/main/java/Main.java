@@ -383,8 +383,8 @@ public class Main {
     }
     // Step 4: PSYNC with ? and-1
     sendCommand("PSYNC", "?", "-1");
-    String response = readResponse();
-    if (!response.startsWith("+FULLRESYNC ")) {
+    String resp = readResponse();
+    if (!resp.startsWith("+FULLRESYNC ")) {
       throw new IOException("PSYNC failed");
     }
   }
