@@ -381,6 +381,11 @@ public class Main {
     if (!readResponse().equals("+OK\r\n")) {
       throw new IOException("REPLCONF capa failed");
     }
+    // Step 4: PSYNC with ? and-1
+    sendCommand("PSYNC", "?", "-1");
+    if (!readResponse().equals("+OK\r\n")) {
+      throw new IOException("PSYNC with ? -1 failed");
+    }
   }
 
   // function to write resp commands from slave to master
@@ -397,7 +402,7 @@ public class Main {
           .append("\r\n");
     }
     ByteBuffer buffer = ByteBuffer.wrap(resp.toString().getBytes(StandardCharsets.UTF_8));
-
+R
     while (buffer.hasRemaining()) {
       masterChannel.write(buffer);
     }
