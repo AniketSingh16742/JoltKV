@@ -380,6 +380,16 @@ public class CommandHandler {
                 yield "$" + info.getBytes(StandardCharsets.UTF_8).length + "\r\n" + info + "\r\n";
             }
 
+            // REPLCONF COMMAND
+            case "REPLCONF" -> {
+                yield "+OK\r\n";
+            }
+
+            // PSYNC COMMAND
+            case "PSYNC" -> {
+                yield "+FULLRESYNC " + Main.masterReplId + " " + Main.masterReplOffset + "\r\n";
+            }
+
             default -> "-ERR unknown command\r\n";
         };
     }
