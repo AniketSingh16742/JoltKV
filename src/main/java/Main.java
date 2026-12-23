@@ -46,17 +46,6 @@ public class Main {
       }
     }
 
-    if (role.equals("slave")) {
-      connectToMaster(port);
-      masterChannel.configureBlocking(false);
-      ClientState state = new ClientState();
-      state.fromMaster = true;
-      masterChannel.register(
-          selector,
-          SelectionKey.OP_READ,
-          state);
-    }
-
     try (Selector selector = Selector.open();
         ServerSocketChannel serverChannel = ServerSocketChannel.open()) {
 
@@ -67,7 +56,17 @@ public class Main {
       serverChannel.configureBlocking(false);
       serverChannel.register(selector, SelectionKey.OP_ACCEPT);
       System.out.println("Server started on port " + port);
-
+      // Register master connection
+      if (role.equals("slave")) {
+        connectToMaster(port);
+        masterChannel.configureBlocking(false);
+        ClientState state = new ClientState();
+        state.fromMaster = true;
+        masterChannel.register(
+            selector,
+            SelectionKey.OP_READ,
+            state);
+      }
       // Event loop (to handle multiple clients at the same time without using
       // multiple threads)
       while (true) {
