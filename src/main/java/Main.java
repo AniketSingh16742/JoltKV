@@ -47,11 +47,14 @@ public class Main {
     }
 
     if (role.equals("slave")) {
-      try {
-        connectToMaster(port);
-      } catch (IOException e) {
-        System.out.println("Master connection failed: " + e.getMessage());
-      }
+      connectToMaster(port);
+      masterChannel.configureBlocking(false);
+      ClientState state = new ClientState();
+      state.fromMaster = true;
+      masterChannel.register(
+          selector,
+          SelectionKey.OP_READ,
+          state);
     }
 
     try (Selector selector = Selector.open();
@@ -198,6 +201,7 @@ public class Main {
 
   // Client state class
   static class ClientState {
+    boolean fromMaster = false;
     boolean inTransaction = false;
     Deque<String[]> transactionQueue = new ArrayDeque<>();
     HashSet<String> watchedKeys = new HashSet<>();
@@ -295,6 +299,9 @@ public class Main {
         break;
       }
       String response = commandHandler.handle(tokens, state);
+      if (state.fromMaster) {
+        continue;
+      }
       // BLPOP needs to wait
       if (response == null) {
         double timeout = Double.parseDouble(tokens[2]);
@@ -385,7 +392,6 @@ public class Main {
 
   // Handshake method for connecting to master
   public static void connectToMaster(int port) throws IOException {
-
     masterChannel = SocketChannel.open();
     masterChannel.connect(new InetSocketAddress(masterHost, masterPort));
     // Step 1: PING
@@ -409,6 +415,7 @@ public class Main {
     if (!resp.startsWith("+FULLRESYNC ")) {
       throw new IOException("PSYNC failed");
     }
+    receiveRdb();
   }
 
   // function to write resp commands from slave to master
@@ -488,5 +495,24 @@ public class Main {
       case "SET", "DEL", "INCR", "LPUSH", "RPUSH", "LPOP" -> true;
       default -> false;
     };
+  }
+
+  // method to process recieved rdb files from master
+  public static void receiveRdb() throws IOException {
+
+    String header = readResponse();
+    if (!header.startsWith("$")) {
+      throw new IOException("Invalid RDB header");
+    }
+    int len = Integer.parseInt(header.substring(1).trim());
+    ByteBuffer buffer = ByteBuffer.allocate(len);
+    while (buffer.hasRemaining()) {
+      int bytesRead = masterChannel.read(buffer);
+      if (bytesRead == -1) {
+        throw new IOException("Master disconnected");
+      }
+    }
+
+    System.out.println("Received RDB file of " + len + " bytes");
   }
 }
