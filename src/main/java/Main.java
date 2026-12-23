@@ -298,7 +298,14 @@ public class Main {
         break;
       }
       String response = commandHandler.handle(tokens, state);
+      // check if the command was from master
       if (state.fromMaster) {
+        if (tokens.length == 3 &&
+            tokens[0].equalsIgnoreCase("REPLCONF") &&
+            tokens[1].equalsIgnoreCase("GETACK")) {
+          String[] ack = { "REPLCONF", "ACK", "0" };
+          responses.writeBytes(encodeCommand(ack));
+        }
         continue;
       }
       // BLPOP needs to wait
