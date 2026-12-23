@@ -26,6 +26,7 @@ public class Main {
   public static SocketChannel masterChannel;
   static final byte[] emptyRdb = Base64.getDecoder().decode(
       "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog==");
+  static Set<SelectionKey> replicaKeys = new HashSet<>();
 
   // Main
   public static void main(String[] args) {
@@ -170,6 +171,8 @@ public class Main {
   // Close Clients
   public static void closeClient(SelectionKey key) {
 
+    replicaKeys.remove(key);
+
     ClientState state = (ClientState) key.attachment();
     if (state != null && state.blockedOn != null) {
 
@@ -305,8 +308,17 @@ public class Main {
         String header = "$" + emptyRdb.length + "\r\n";
         responses.writeBytes(header.getBytes(StandardCharsets.UTF_8));
         responses.writeBytes(emptyRdb);
+        replicaKeys.add(key);
       }
+      // to send commands to slave
+      if (role.equals("master") &&
+          !replicaKeys.contains(key) &&
+          isWriteCommand(tokens[0]) &&
+          !response.startsWith("-") &&
+          !response.equals("+QUEUED\r\n")) {
 
+        propagateCommand(tokens);
+      }
       // A push operation may unblock waiting clients
       if (tokens.length >= 3 &&
           (tokens[0].equalsIgnoreCase("RPUSH") ||
@@ -442,5 +454,39 @@ public class Main {
         return response.toString();
       }
     }
+  }
+
+  // method to encode incomming commands into resp format to send to slave
+  public static byte[] encodeCommand(String[] tokens) {
+
+    StringBuilder resp = new StringBuilder();
+    resp.append("*").append(tokens.length).append("\r\n");
+
+    for (String token : tokens) {
+      resp.append("$")
+          .append(token.getBytes(StandardCharsets.UTF_8).length)
+          .append("\r\n")
+          .append(token)
+          .append("\r\n");
+    }
+    return resp.toString().getBytes(StandardCharsets.UTF_8);
+  }
+
+  // method to propagate commands to the slave
+  public static void propagateCommand(String[] tokens) {
+    byte[] command = encodeCommand(tokens);
+    for (SelectionKey key : replicaKeys) {
+      if (key.isValid()) {
+        queueResponse(key, command);
+      }
+    }
+  }
+
+  // method to identify the write command we only send write commands to slave
+  public static boolean isWriteCommand(String command) {
+    return switch (command.toUpperCase()) {
+      case "SET", "DEL", "INCR", "LPUSH", "RPUSH", "LPOP" -> true;
+      default -> false;
+    };
   }
 }
