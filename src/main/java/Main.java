@@ -24,6 +24,8 @@ public class Main {
   public static String masterHost;
   public static int masterPort;
   public static SocketChannel masterChannel;
+  static final byte[] emptyRdb = Base64.getDecoder().decode(
+      "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog==");
 
   // Main
   public static void main(String[] args) {
@@ -297,6 +299,14 @@ public class Main {
         break;
       }
       responses.writeBytes(response.getBytes(StandardCharsets.UTF_8));
+
+      // return rdb for psync command from slave
+      if (tokens[0].equalsIgnoreCase("PSYNC") && response.startsWith("+FULLRESYNC ")) {
+        String header = "$" + emptyRdb.length + "\r\n";
+        responses.writeBytes(header.getBytes(StandardCharsets.UTF_8));
+        responses.writeBytes(emptyRdb);
+      }
+
       // A push operation may unblock waiting clients
       if (tokens.length >= 3 &&
           (tokens[0].equalsIgnoreCase("RPUSH") ||
