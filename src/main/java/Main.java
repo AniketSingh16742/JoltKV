@@ -23,7 +23,7 @@ public class Main {
   public static String role = "master";
   public static String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
   public static long masterReplOffset = 0;
-  private long replicaOffset = 0;
+  private static long replicaOffset = 0;
   public static String masterHost;
   public static int masterPort;
 
