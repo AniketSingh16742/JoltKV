@@ -17,13 +17,18 @@ public class Main {
   // parser and command handler
   static final RESPParser parser = new RESPParser();
   static final CommandHandler commandHandler = new CommandHandler();
+
   static final HashMap<String, Deque<SelectionKey>> blockedClients = new HashMap<>();
+
   public static String role = "master";
   public static String masterReplId = "8371b4fb1155b71f4a04d3e1bc3e18c4a990aeeb";
   public static long masterReplOffset = 0;
+  private long replicaOffset = 0;
   public static String masterHost;
   public static int masterPort;
+
   public static SocketChannel masterChannel;
+
   static final byte[] emptyRdb = Base64.getDecoder().decode(
       "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog==");
   static Set<SelectionKey> replicaKeys = new HashSet<>();
@@ -293,21 +298,31 @@ public class Main {
     buffer.flip();
     ByteArrayOutputStream responses = new ByteArrayOutputStream();
     while (buffer.hasRemaining()) {
+      int start = buffer.position();
+
       String[] tokens = parser.parse(buffer);
+
       if (tokens == null) {
+        buffer.position(start);
         break;
       }
+
+      int commandSize = buffer.position() - start;
+
       String response = commandHandler.handle(tokens, state);
+
       // check if the command was from master
       if (state.fromMaster) {
         if (tokens.length == 3 &&
             tokens[0].equalsIgnoreCase("REPLCONF") &&
-            tokens[1].equalsIgnoreCase("GETACK")) {
-          String[] ack = { "REPLCONF", "ACK", "0" };
-          responses.writeBytes(encodeCommand(ack));
+            tokens[1].equalsIgnoreCase("GETACK") && tokens[2].equals("*")) {
+          sendCommand("REPLCONF", "ACK",
+              String.valueOf(replicaOffset));
         }
+        replicaOffset += commandSize;
         continue;
       }
+
       // BLPOP needs to wait
       if (response == null) {
         double timeout = Double.parseDouble(tokens[2]);

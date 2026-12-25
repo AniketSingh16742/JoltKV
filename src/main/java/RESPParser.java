@@ -65,11 +65,9 @@ public class RESPParser {
                 buffer.position(start);
                 return null;
             }
-
             if (length > 1024 * 1024) {
                 throw new IOException("Bulk string too large");
             }
-
             if (buffer.remaining() < length + 2) {
                 buffer.position(start);
                 return null;

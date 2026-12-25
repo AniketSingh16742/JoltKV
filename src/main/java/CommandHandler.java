@@ -390,6 +390,8 @@ public class CommandHandler {
                 yield "+FULLRESYNC " + Main.masterReplId + " " + Main.masterReplOffset + "\r\n";
             }
 
+            
+
             default -> "-ERR unknown command\r\n";
         };
     }
