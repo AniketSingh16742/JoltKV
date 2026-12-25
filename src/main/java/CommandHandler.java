@@ -390,7 +390,14 @@ public class CommandHandler {
                 yield "+FULLRESYNC " + Main.masterReplId + " " + Main.masterReplOffset + "\r\n";
             }
 
-            
+            // Wait command
+            case "WAIT" -> {
+                if (tokens.length != 3) {
+                    yield "-ERR wrong number of arguments for 'WAIT' command\r\n";
+                }
+
+                yield ":0\r\n";
+            }
 
             default -> "-ERR unknown command\r\n";
         };
