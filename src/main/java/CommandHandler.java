@@ -396,7 +396,7 @@ public class CommandHandler {
                     yield "-ERR wrong number of arguments for 'WAIT' command\r\n";
                 }
 
-                yield ":0\r\n";
+                yield ":" + Main.getReplicaCount() + "\r\n";
             }
 
             default -> "-ERR unknown command\r\n";

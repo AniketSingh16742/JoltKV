@@ -31,7 +31,7 @@ public class Main {
 
   static final byte[] emptyRdb = Base64.getDecoder().decode(
       "UkVESVMwMDEx+glyZWRpcy12ZXIFNy4yLjD6CnJlZGlzLWJpdHPAQPoFY3RpbWXCbQi8ZfoIdXNlZC1tZW3CsMQQAPoIYW9mLWJhc2XAAP/wbjv+wP9aog==");
-  static Set<SelectionKey> replicaKeys = new HashSet<>();
+  public static Set<SelectionKey> replicaKeys = new HashSet<>();
 
   // Main
   public static void main(String[] args) {
@@ -535,5 +535,10 @@ public class Main {
     }
 
     System.out.println("Received RDB file of " + len + " bytes");
+  }
+
+  // to get the number of clients connected
+  public static int getReplicaCount() {
+    return replicaKeys.size();
   }
 }
