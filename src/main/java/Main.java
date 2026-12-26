@@ -27,6 +27,11 @@ public class Main {
   public static String masterHost;
   public static int masterPort;
 
+  static Map<SelectionKey, Long> replicaAckOffsets = new HashMap<>();
+  static long lastWriteOffset = 0;// offset immediately after the last write
+  static long lastGetAckOffset = -1;// write offset for which getAck was last requested
+  static List<WaitRequest> waitingClients = new ArrayList<>();// to store waiting clinents for wait command
+
   public static SocketChannel masterChannel;
 
   static final byte[] emptyRdb = Base64.getDecoder().decode(
@@ -76,14 +81,29 @@ public class Main {
       // multiple threads)
       while (true) {
         // Check expired clients and find the nearest timeout
-        long waitMillis = checkTimeouts();
+        // Check timeouts for BLPOP and WAIT
+        long blpopTimeout = checkTimeouts();
+        long replicaTimeout = checkWaitingClients();
+
+        long waitMillis;
+
+        if (blpopTimeout == 0) {
+          waitMillis = replicaTimeout;
+        } else if (replicaTimeout == 0) {
+          waitMillis = blpopTimeout;
+        } else {
+          waitMillis = Math.min(blpopTimeout, replicaTimeout);
+        }
+
         if (waitMillis == 0) {
           selector.select();
         } else {
           selector.select(waitMillis);
         }
+
         // Check whether any timeout expired during selection
         checkTimeouts();
+        checkWaitingClients();
         Iterator<SelectionKey> iterator = selector.selectedKeys().iterator();
         while (iterator.hasNext()) {
           SelectionKey key = iterator.next();
@@ -153,7 +173,7 @@ public class Main {
       return;
     }
     // Do not execute commands from a blocked client
-    if (state.blockedOn != null) {
+    if (state.blockedOn != null || state.waitingForAck) {
       return;
     }
     processCommands(key);
@@ -169,7 +189,10 @@ public class Main {
       state.writeBuffer = null;
       key.interestOps(SelectionKey.OP_READ);
       // Process any commands already buffered for this client
-      if (state.blockedOn == null && state.readBuffer.position() > 0) {
+      if (state.blockedOn == null &&
+          !state.waitingForAck &&
+          state.readBuffer.position() > 0) {
+
         processCommands(key);
       }
     }
@@ -179,6 +202,8 @@ public class Main {
   public static void closeClient(SelectionKey key) {
 
     replicaKeys.remove(key);
+    replicaAckOffsets.remove(key);
+    waitingClients.removeIf(request -> request.key == key);
 
     ClientState state = (ClientState) key.attachment();
     if (state != null && state.blockedOn != null) {
@@ -212,6 +237,7 @@ public class Main {
     boolean watchDirty = false;
     ByteBuffer readBuffer = ByteBuffer.allocate(1024);
     ByteBuffer writeBuffer;
+    boolean waitingForAck = false;
 
     String blockedOn = null;
     long blockedAtNanos = 0;
@@ -308,6 +334,16 @@ public class Main {
       }
 
       int commandSize = buffer.position() - start;
+      // handle incomming ack to because we need replicas selKey to identify which
+      // replica sent the ack
+      if (replicaKeys.contains(key) &&
+          tokens.length == 3 &&
+          tokens[0].equalsIgnoreCase("REPLCONF") &&
+          tokens[1].equalsIgnoreCase("ACK")) {
+
+        handleAck(key, tokens);
+        continue;
+      }
 
       String response = commandHandler.handle(tokens, state);
 
@@ -323,10 +359,17 @@ public class Main {
         continue;
       }
 
-      // BLPOP needs to wait
+      // BLPOP and WAIT needs to wait
       if (response == null) {
-        double timeout = Double.parseDouble(tokens[2]);
-        blockClient(key, tokens[1], timeout);
+        if (tokens[0].equalsIgnoreCase("BLPOP")) {
+          double timeout = Double.parseDouble(tokens[2]);
+          blockClient(key, tokens[1], timeout);
+        } else if (tokens[0].equalsIgnoreCase("WAIT")) {
+          int required = Integer.parseInt(tokens[1]);
+          long timeout = Long.parseLong(tokens[2]);
+
+          blockWaitClient(key, required, timeout);
+        }
         break;
       }
       responses.writeBytes(response.getBytes(StandardCharsets.UTF_8));
@@ -337,6 +380,7 @@ public class Main {
         responses.writeBytes(header.getBytes(StandardCharsets.UTF_8));
         responses.writeBytes(emptyRdb);
         replicaKeys.add(key);
+        replicaAckOffsets.put(key, 0L);
       }
       // to send commands to slave
       if (role.equals("master") &&
@@ -503,6 +547,10 @@ public class Main {
   // method to propagate commands to the slave
   public static void propagateCommand(String[] tokens) {
     byte[] command = encodeCommand(tokens);
+
+    masterReplOffset += command.length;
+    lastWriteOffset = masterReplOffset;
+
     for (SelectionKey key : replicaKeys) {
       if (key.isValid()) {
         queueResponse(key, command);
@@ -541,4 +589,135 @@ public class Main {
   public static int getReplicaCount() {
     return replicaKeys.size();
   }
+
+  // method to get acknowledgement from the slaves
+  public static void sendGetAck() {
+    String[] tokens = { "REPLCONF", "GETACK", "*" };
+
+    byte[] command = encodeCommand(tokens);
+
+    for (SelectionKey key : replicaKeys) {
+      if (key.isValid()) {
+        queueResponse(key, command);
+      }
+    }
+    masterReplOffset += command.length;
+    lastGetAckOffset = lastWriteOffset;
+  }
+
+  // method to count acknowledged replicas
+  public static int countAcknowledgedReplicas(long offset) {
+    int count = 0;
+
+    for (SelectionKey key : replicaKeys) {
+      if (!key.isValid()) {
+        continue;
+      }
+      long ack = replicaAckOffsets.getOrDefault(key, 0L);
+      if (ack >= offset) {
+        count++;
+      }
+    }
+
+    return count;
+  }
+
+  // class to store waiting clients
+  static class WaitRequest {
+    SelectionKey key;
+    int requiredReplicas;
+    long targetOffset;
+    long deadline;
+
+    WaitRequest(SelectionKey key, int requiredReplicas,
+        long targetOffset, long timeout) {
+
+      this.key = key;
+      this.requiredReplicas = requiredReplicas;
+      this.targetOffset = targetOffset;
+
+      this.deadline = timeout == 0
+          ? Long.MAX_VALUE
+          : System.nanoTime() + timeout * 1_000_000L;
+    }
+  }
+
+  // method to handle ack for wait command
+  public static void handleAck(SelectionKey key, String[] tokens) {
+
+    if (!replicaKeys.contains(key)) {
+      return;
+    }
+    try {
+      long offset = Long.parseLong(tokens[2]);
+      // Math::max ensures an older ACK cannot decrease a replica's recorded offset.
+      replicaAckOffsets.merge(key, offset, Math::max);
+
+    } catch (NumberFormatException e) {
+      return;
+    }
+  }
+
+  // We can keep reading incoming data into the buffer while preventing
+  // command execution, just like your existing BLPOP implementation.
+  // This also allows the server to detect client disconnections.
+  public static void blockWaitClient(SelectionKey key,
+      int required, long timeout) {
+
+    ClientState state = (ClientState) key.attachment();
+    state.waitingForAck = true;
+
+    WaitRequest request = new WaitRequest(
+        key, required, lastWriteOffset, timeout);
+
+    waitingClients.add(request);
+  }
+
+  // This method does three things.
+  // - Checks whether sufficient replicas have acknowledged the write.
+  // - Checks whether the timeout has expired.
+  // - Returns the nearest remaining timeout for selector.select().
+  public static long checkWaitingClients() {
+
+    long now = System.nanoTime();
+    long minRemaining = Long.MAX_VALUE;
+    Iterator<WaitRequest> iterator = waitingClients.iterator();
+
+    while (iterator.hasNext()) {
+
+      WaitRequest request = iterator.next();
+      SelectionKey key = request.key;
+
+      if (!key.isValid()) {
+        iterator.remove();
+        continue;
+      }
+
+      int count = countAcknowledgedReplicas(request.targetOffset);
+      boolean completed = count >= request.requiredReplicas;
+      boolean expired = request.deadline != Long.MAX_VALUE &&
+          now >= request.deadline;
+
+      if (completed || expired) {
+
+        ClientState state = (ClientState) key.attachment();
+        state.waitingForAck = false;
+        String response = ":" + count + "\r\n";
+        queueResponse(key, response.getBytes(StandardCharsets.UTF_8));
+        iterator.remove();
+
+      } else if (request.deadline != Long.MAX_VALUE) {
+
+        long remaining = request.deadline - now;
+        minRemaining = Math.min(minRemaining, remaining);
+      }
+    }
+
+    if (minRemaining == Long.MAX_VALUE) {
+      return 0;
+    }
+
+    return Math.max(1, (minRemaining + 999999L) / 1000000L);
+  }
+
 }

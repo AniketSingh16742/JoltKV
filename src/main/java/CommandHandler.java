@@ -396,7 +396,29 @@ public class CommandHandler {
                     yield "-ERR wrong number of arguments for 'WAIT' command\r\n";
                 }
 
-                yield ":" + Main.getReplicaCount() + "\r\n";
+                int required;
+                long timeout;
+
+                try {
+                    required = Integer.parseInt(tokens[1]);
+                    timeout = Long.parseLong(tokens[2]);
+                } catch (NumberFormatException e) {
+                    yield "-ERR value is not an integer or out of range\r\n";
+                }
+                if (required < 0 || timeout < 0) {
+                    yield "-ERR arguments must be non-negative\r\n";
+                }
+                if (Main.lastWriteOffset == 0) {
+                    yield ":" + Main.getReplicaCount() + "\r\n";
+                }
+                int count = Main.countAcknowledgedReplicas(Main.lastWriteOffset);
+                if (count >= required) {
+                    yield ":" + count + "\r\n";
+                }
+                if (Main.lastGetAckOffset != Main.lastWriteOffset) {
+                    Main.sendGetAck();
+                }
+                yield null;
             }
 
             default -> "-ERR unknown command\r\n";
