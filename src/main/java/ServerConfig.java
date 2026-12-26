@@ -1,0 +1,42 @@
+public class ServerConfig {
+
+    int port = 6379;
+    String role = "master";
+
+    String masterHost;
+    int masterPort;
+
+    public ServerConfig(String[] args) {
+        for (int i = 0; i < args.length; i++) {
+            if (args[i].equals("--port")) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("Missing value for --port");
+                }
+                port = parsePort(args[++i], "--port");
+            } else if (args[i].equals("--replicaof")) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("Missing value for --replicaof");
+                }
+                role = "slave";
+                String[] address = args[++i].trim().split("\\s+");
+                if (address.length != 2 || address[0].isEmpty()) {
+                    throw new IllegalArgumentException("Invalid --replicaof format; expected '<host> <port>'");
+                }
+                masterHost = address[0];
+                masterPort = parsePort(address[1], "--replicaof port");
+            }
+        }
+    }
+
+    private static int parsePort(String value, String optionName) {
+        try {
+            int parsed = Integer.parseInt(value);
+            if (parsed < 1 || parsed > 65535) {
+                throw new IllegalArgumentException(optionName + " must be between 1 and 65535");
+            }
+            return parsed;
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Invalid integer for " + optionName + ": " + value, e);
+        }
+    }
+}

@@ -2,10 +2,24 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
-import java.util.*;
+import java.util.Set;
 
 public class CommandHandler {
+
+    private static final String WRONGTYPE_ERROR =
+            "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
+
+    static class ExecutedCommand {
+        final String[] tokens;
+        final String response;
+
+        ExecutedCommand(String[] tokens, String response) {
+            this.tokens = tokens;
+            this.response = response;
+        }
+    }
 
     static class RedisValue {
         String value;
@@ -17,14 +31,38 @@ public class CommandHandler {
         }
 
         boolean isExpired() {
-            return expTime != -1 &&
-                    System.currentTimeMillis() >= expTime;
+            return expTime != -1 && System.currentTimeMillis() >= expTime;
         }
     }
 
-    private static final HashMap<String, RedisValue> map = new HashMap<>();
-    private static final HashMap<String, Deque<String>> listkey = new HashMap<>();
-    private static final HashMap<String, Set<Main.ClientState>> watchers = new HashMap<>();
+    private final ServerConfig config;
+    private final ReplicationManager replicationManager;
+
+    private final HashMap<String, RedisValue> map = new HashMap<>();
+    private final HashMap<String, Deque<String>> listkey = new HashMap<>();
+    private final HashMap<String, Set<ClientState>> watchers = new HashMap<>();
+
+    public CommandHandler(ServerConfig config, ReplicationManager replicationManager) {
+        this.config = config;
+        this.replicationManager = replicationManager;
+    }
+
+    private static String bulkString(String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        return "$" + bytes.length + "\r\n" + value + "\r\n";
+    }
+
+    private boolean hasLiveString(String key) {
+        RedisValue existing = map.get(key);
+        if (existing == null) {
+            return false;
+        }
+        if (existing.isExpired()) {
+            map.remove(key);
+            return false;
+        }
+        return true;
+    }
 
     public String popForBlpop(String k) {
         Deque<String> list = listkey.get(k);
@@ -36,31 +74,26 @@ public class CommandHandler {
         if (list.isEmpty()) {
             listkey.remove(k);
         }
-        return "*2\r\n"
-                + "$" + k.getBytes(StandardCharsets.UTF_8).length
-                + "\r\n" + k + "\r\n"
-                + "$" + element.getBytes(StandardCharsets.UTF_8).length
-                + "\r\n" + element + "\r\n";
+        return "*2\r\n" + bulkString(k) + bulkString(element);
     }
 
-    // method to mark the clients dirty
+    // Mark all clients watching this key as dirty
     private void markKeyModified(String key) {
-        Set<Main.ClientState> clients = watchers.get(key);
+        Set<ClientState> clients = watchers.get(key);
         if (clients == null) {
             return;
         }
-        for (Main.ClientState client : clients) {
+        for (ClientState client : clients) {
             client.watchDirty = true;
         }
     }
 
-    // method to clear watch state
-    public void clearWatchState(Main.ClientState state) {
+    // Clear all watch registrations for a client
+    public void clearWatchState(ClientState state) {
         for (String key : state.watchedKeys) {
-            Set<Main.ClientState> clients = watchers.get(key);
+            Set<ClientState> clients = watchers.get(key);
             if (clients != null) {
                 clients.remove(state);
-
                 if (clients.isEmpty()) {
                     watchers.remove(key);
                 }
@@ -70,7 +103,11 @@ public class CommandHandler {
         state.watchDirty = false;
     }
 
-    public String handle(String[] tokens, Main.ClientState state) {
+    public String handle(String[] tokens, ClientState state) {
+        return handle(tokens, state, null);
+    }
+
+    public String handle(String[] tokens, ClientState state, List<ExecutedCommand> executedTxCommands) {
         if (tokens == null || tokens.length == 0) {
             return "-ERR empty command\r\n";
         }
@@ -91,21 +128,34 @@ public class CommandHandler {
                 return "-ERR EXEC without MULTI\r\n";
             }
             state.inTransaction = false;
-            // Abort transaction if a watched key was modified
             if (state.watchDirty) {
                 state.transactionQueue.clear();
                 clearWatchState(state);
-
                 return "*-1\r\n";
             }
-            // Transaction can proceed successfully
             clearWatchState(state);
             StringBuilder response = new StringBuilder();
             response.append("*").append(state.transactionQueue.size()).append("\r\n");
 
             while (!state.transactionQueue.isEmpty()) {
                 String[] cmd = state.transactionQueue.pollFirst();
-                response.append(handle(cmd, state));
+                String cmdResp = handle(cmd, state, null);
+                if (cmdResp == null) {
+                    // Blocking commands cannot block inside EXEC; resolve immediately
+                    if (cmd[0].equalsIgnoreCase("BLPOP")) {
+                        cmdResp = "*-1\r\n";
+                    } else if (cmd[0].equalsIgnoreCase("WAIT")) {
+                        int acks = replicationManager.lastWriteOffset == 0
+                                ? replicationManager.getReplicaCount()
+                                : replicationManager.countAcknowledgedReplicas(replicationManager.lastWriteOffset);
+                        cmdResp = ":" + acks + "\r\n";
+                    } else {
+                        cmdResp = "-ERR command cannot be executed inside MULTI\r\n";
+                    }
+                } else if (executedTxCommands != null) {
+                    executedTxCommands.add(new ExecutedCommand(cmd, cmdResp));
+                }
+                response.append(cmdResp);
             }
             return response.toString();
         }
@@ -121,187 +171,208 @@ public class CommandHandler {
             return "+OK\r\n";
         }
 
-        // if MULTI command is already given
+        // Queue commands inside a transaction (except WATCH, which errors immediately)
         if (state.inTransaction && !command.equals("WATCH")) {
             state.transactionQueue.addLast(tokens);
             return "+QUEUED\r\n";
         }
 
         return switch (command) {
-            // PING command
             case "PING" -> "+PONG\r\n";
 
-            // ECHO command
             case "ECHO" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'echo' command\r\n";
                 }
-                yield "$" + tokens[1].getBytes(StandardCharsets.UTF_8).length + "\r\n" + tokens[1] + "\r\n";
+                yield bulkString(tokens[1]);
             }
 
-            // SET command
             case "SET" -> {
+                long expTime = -1;
                 if (tokens.length == 5) {
-                    if (tokens[3].equalsIgnoreCase("EX")) {
-                        String k = tokens[1];
-                        RedisValue val = new RedisValue(tokens[2], System.currentTimeMillis() +
-                                Long.parseLong(tokens[4]) * 1000L);
-
-                        map.put(k, val);
-                        markKeyModified(k);
-                        yield "+OK\r\n";
-                    } else if (tokens[3].equalsIgnoreCase("PX")) {
-                        String k = tokens[1];
-                        RedisValue val = new RedisValue(tokens[2], System.currentTimeMillis() +
-                                Long.parseLong(tokens[4]));
-
-                        map.put(k, val);
-                        markKeyModified(k);
-                        yield "+OK\r\n";
-                    } else {
-                        yield "-ERR this argument is not supported with 'SET' command\r\n";
+                    long ttl;
+                    try {
+                        ttl = Long.parseLong(tokens[4]);
+                    } catch (NumberFormatException e) {
+                        yield "-ERR value is not an integer or out of range\r\n";
                     }
-                }
-                if (tokens.length != 3) {
+                    if (ttl <= 0) {
+                        yield "-ERR invalid expire time in 'set' command\r\n";
+                    }
+                    long now = System.currentTimeMillis();
+                    try {
+                        if (tokens[3].equalsIgnoreCase("EX")) {
+                            expTime = Math.addExact(now, Math.multiplyExact(ttl, 1000L));
+                        } else if (tokens[3].equalsIgnoreCase("PX")) {
+                            expTime = Math.addExact(now, ttl);
+                        } else {
+                            yield "-ERR this argument is not supported with 'SET' command\r\n";
+                        }
+                    } catch (ArithmeticException e) {
+                        yield "-ERR invalid expire time in 'set' command\r\n";
+                    }
+                } else if (tokens.length != 3) {
                     yield "-ERR wrong number of arguments for 'SET' command\r\n";
                 }
                 String k = tokens[1];
-                RedisValue val = new RedisValue(tokens[2], -1);
-                map.put(k, val);
+                listkey.remove(k);
+                map.put(k, new RedisValue(tokens[2], expTime));
                 markKeyModified(k);
                 yield "+OK\r\n";
             }
 
-            // GET command
             case "GET" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'GET' command\r\n";
                 }
                 String k = tokens[1];
-
-                if (!map.containsKey(k)) {
+                if (listkey.containsKey(k)) {
+                    yield WRONGTYPE_ERROR;
+                }
+                if (!hasLiveString(k)) {
                     yield "$-1\r\n";
                 }
-                if (map.get(k).isExpired()) {
-                    map.remove(k);
-                    yield "$-1\r\n";
-                }
-                yield "$" + map.get(k).value.getBytes(StandardCharsets.UTF_8).length + "\r\n" + map.get(k).value
-                        + "\r\n";
+                yield bulkString(map.get(k).value);
             }
 
-            // RPUSH command
             case "RPUSH" -> {
                 if (tokens.length < 3) {
-                    yield "-ERR Wrong number of arguments for 'RPUSH' command\r\n";
+                    yield "-ERR wrong number of arguments for 'RPUSH' command\r\n";
                 }
-                int len = tokens.length;
-                if (!listkey.containsKey(tokens[1])) {
-                    listkey.put(tokens[1], new ArrayDeque<>());
+                String k = tokens[1];
+                if (hasLiveString(k)) {
+                    yield WRONGTYPE_ERROR;
                 }
-                for (int i = 2; i < len; i++) {
-                    listkey.get(tokens[1]).add(tokens[i]);
+                Deque<String> list = listkey.computeIfAbsent(k, ignored -> new ArrayDeque<>());
+                for (int i = 2; i < tokens.length; i++) {
+                    list.add(tokens[i]);
                 }
-                markKeyModified(tokens[1]);
-                yield ":" + listkey.get(tokens[1]).size() + "\r\n";
+                markKeyModified(k);
+                yield ":" + list.size() + "\r\n";
             }
 
-            // Lrange command
             case "LRANGE" -> {
                 if (tokens.length != 4) {
-                    yield "-ERR Wrong number of arguments for 'LRANGE' command\r\n";
+                    yield "-ERR wrong number of arguments for 'LRANGE' command\r\n";
                 }
-                if (!listkey.containsKey(tokens[1])) {
+                String k = tokens[1];
+                if (hasLiveString(k)) {
+                    yield WRONGTYPE_ERROR;
+                }
+                Deque<String> list = listkey.get(k);
+                if (list == null || list.isEmpty()) {
                     yield "*0\r\n";
                 }
-                int st = Integer.parseInt(tokens[2]);
-                int end = Integer.parseInt(tokens[3]);
+                int st;
+                int end;
+                try {
+                    st = Integer.parseInt(tokens[2]);
+                    end = Integer.parseInt(tokens[3]);
+                } catch (NumberFormatException e) {
+                    yield "-ERR value is not an integer or out of range\r\n";
+                }
+                int size = list.size();
                 if (st < 0) {
-                    st = listkey.get(tokens[1]).size() + st;
-                    if (st < 0) {
-                        st = 0;
-                    }
+                    st = Math.max(0, size + st);
                 }
                 if (end < 0) {
-                    end = listkey.get(tokens[1]).size() + end;
-
+                    end = size + end;
                 }
-                if (st >= listkey.get(tokens[1]).size() || st > end) {
+                if (st >= size || st > end) {
                     yield "*0\r\n";
                 }
-                String resp = "*" + (Math.min(end, listkey.get(tokens[1]).size() - 1) - st + 1) + "\r\n";
+                int clampedEnd = Math.min(end, size - 1);
+                StringBuilder resp = new StringBuilder();
+                resp.append("*").append(clampedEnd - st + 1).append("\r\n");
                 int i = 0;
-                for (String s : listkey.get(tokens[1])) {
-                    if (i > end) {
+                for (String s : list) {
+                    if (i > clampedEnd) {
                         break;
                     }
                     if (i >= st) {
-                        resp += "$" + s.length() + "\r\n" + s
-                                + "\r\n";
+                        resp.append(bulkString(s));
                     }
                     i++;
                 }
-                yield resp;
+                yield resp.toString();
             }
 
-            // Lpush command
             case "LPUSH" -> {
                 if (tokens.length < 3) {
-                    yield "-ERR Wrong number of arguments for 'LPUSH' command\r\n";
+                    yield "-ERR wrong number of arguments for 'LPUSH' command\r\n";
                 }
-                int len = tokens.length;
-                if (!listkey.containsKey(tokens[1])) {
-                    listkey.put(tokens[1], new ArrayDeque<>());
+                String k = tokens[1];
+                if (hasLiveString(k)) {
+                    yield WRONGTYPE_ERROR;
                 }
-                for (int i = 2; i < len; i++) {
-                    listkey.get(tokens[1]).addFirst(tokens[i]);
+                Deque<String> list = listkey.computeIfAbsent(k, ignored -> new ArrayDeque<>());
+                for (int i = 2; i < tokens.length; i++) {
+                    list.addFirst(tokens[i]);
                 }
-                markKeyModified(tokens[1]);
-                yield ":" + listkey.get(tokens[1]).size() + "\r\n";
+                markKeyModified(k);
+                yield ":" + list.size() + "\r\n";
             }
 
-            // Llen command
             case "LLEN" -> {
                 if (tokens.length != 2) {
-                    yield "-ERR Wrong number of arguments for 'LLEN' command\r\n";
+                    yield "-ERR wrong number of arguments for 'LLEN' command\r\n";
                 }
-                if (!listkey.containsKey(tokens[1])) {
-                    yield ":0\r\n";
+                String k = tokens[1];
+                if (hasLiveString(k)) {
+                    yield WRONGTYPE_ERROR;
                 }
-                yield ":" + listkey.get(tokens[1]).size() + "\r\n";
+                Deque<String> list = listkey.get(k);
+                yield ":" + (list == null ? 0 : list.size()) + "\r\n";
             }
 
-            // Lpop command
             case "LPOP" -> {
                 if (tokens.length < 2 || tokens.length > 3) {
-                    yield "-ERR Wrong number of arguments for 'LPOP' command\r\n";
+                    yield "-ERR wrong number of arguments for 'LPOP' command\r\n";
                 }
-                if (!listkey.containsKey(tokens[1]) || listkey.get(tokens[1]).size() == 0) {
-                    yield "$-1\r\n";
+                String k = tokens[1];
+                if (hasLiveString(k)) {
+                    yield WRONGTYPE_ERROR;
                 }
-                if (tokens.length > 2) {
-                    int n = Integer.parseInt(tokens[2]);
-                    if (n < 0) {
-                        yield "-ERR value is out of range\r\n";
+                if (tokens.length == 3) {
+                    int n;
+                    try {
+                        n = Integer.parseInt(tokens[2]);
+                    } catch (NumberFormatException e) {
+                        yield "-ERR value is not an integer or out of range\r\n";
                     }
-                    int count = Math.min(n, listkey.get(tokens[1]).size());
-                    String res = "*" + count + "\r\n";
-                    while (n != 0 && !listkey.get(tokens[1]).isEmpty()) {
-                        String s = listkey.get(tokens[1]).pop();
-                        res += "$" + s.length() + "\r\n" + s + "\r\n";
-                        n--;
+                    if (n < 0) {
+                        yield "-ERR value is out of range, must be positive\r\n";
+                    }
+                    Deque<String> list = listkey.get(k);
+                    if (list == null || list.isEmpty()) {
+                        yield "*-1\r\n";
+                    }
+                    int count = Math.min(n, list.size());
+                    StringBuilder res = new StringBuilder();
+                    res.append("*").append(count).append("\r\n");
+                    for (int popped = 0; popped < count; popped++) {
+                        res.append(bulkString(list.removeFirst()));
                     }
                     if (count > 0) {
-                        markKeyModified(tokens[1]);
+                        markKeyModified(k);
                     }
-                    yield res;
+                    if (list.isEmpty()) {
+                        listkey.remove(k);
+                    }
+                    yield res.toString();
                 }
-                markKeyModified(tokens[1]);
-                String rem = listkey.get(tokens[1]).removeFirst();
-                yield "$" + rem.length() + "\r\n" + rem + "\r\n";
+                Deque<String> list = listkey.get(k);
+                if (list == null || list.isEmpty()) {
+                    yield "$-1\r\n";
+                }
+                String rem = list.removeFirst();
+                markKeyModified(k);
+                if (list.isEmpty()) {
+                    listkey.remove(k);
+                }
+                yield bulkString(rem);
             }
 
-            // Blop command
             case "BLPOP" -> {
                 if (tokens.length != 3) {
                     yield "-ERR wrong number of arguments for 'blpop' command\r\n";
@@ -315,41 +386,41 @@ public class CommandHandler {
                 if (!Double.isFinite(timeout) || timeout < 0) {
                     yield "-ERR timeout is not a valid non-negative number\r\n";
                 }
+                if (hasLiveString(tokens[1])) {
+                    yield WRONGTYPE_ERROR;
+                }
                 yield popForBlpop(tokens[1]);
             }
 
-            // INCR command
             case "INCR" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'INCR' command\r\n";
                 }
-                if (!map.containsKey(tokens[1])) {
-                    String s = "1";
-                    RedisValue r = new RedisValue(s, -1);
-                    map.put(tokens[1], r);
-                    markKeyModified(tokens[1]);
+                String k = tokens[1];
+                if (listkey.containsKey(k)) {
+                    yield WRONGTYPE_ERROR;
+                }
+                if (!hasLiveString(k)) {
+                    map.put(k, new RedisValue("1", -1));
+                    markKeyModified(k);
                     yield ":1\r\n";
                 }
-                String value = map.get(tokens[1]).value;
-                for (int i = 0; i < value.length(); i++) {
-                    char c = value.charAt(i);
-                    boolean isDigit = c >= '0' && c <= '9';
-                    boolean isLeadingMinus = i == 0 && c == '-';
-                    if (!isDigit && !isLeadingMinus) {
-                        yield "-ERR value is not an integer or out of range\r\n";
-                    }
+                RedisValue existing = map.get(k);
+                String value = existing.value;
+                if (!isValidIntegerString(value)) {
+                    yield "-ERR value is not an integer or out of range\r\n";
                 }
-                int i = Integer.parseInt(map.get(tokens[1]).value);
-                i++;
-                String s = "";
-                s = s + i;
-                RedisValue r = new RedisValue(s, map.get(tokens[1]).expTime);
-                markKeyModified(tokens[1]);
-                map.put(tokens[1], r);
-                yield ":" + i + "\r\n";
+                long nextVal;
+                try {
+                    nextVal = Math.addExact(Long.parseLong(value), 1L);
+                } catch (NumberFormatException | ArithmeticException e) {
+                    yield "-ERR value is not an integer or out of range\r\n";
+                }
+                map.put(k, new RedisValue(String.valueOf(nextVal), existing.expTime));
+                markKeyModified(k);
+                yield ":" + nextVal + "\r\n";
             }
 
-            // watch command
             case "WATCH" -> {
                 if (state.inTransaction) {
                     yield "-ERR WATCH inside MULTI is not allowed\r\n";
@@ -360,45 +431,34 @@ public class CommandHandler {
                 for (int i = 1; i < tokens.length; i++) {
                     String key = tokens[i];
                     state.watchedKeys.add(key);
-                    watchers.computeIfAbsent(key, k -> new HashSet<>()).add(state);
+                    watchers.computeIfAbsent(key, ignored -> new HashSet<>()).add(state);
                 }
                 yield "+OK\r\n";
             }
 
-            // unwatch command
             case "UNWATCH" -> {
-                state.watchedKeys.clear();
-                state.watchDirty = false;
+                clearWatchState(state);
                 yield "+OK\r\n";
             }
 
-            // INFO command
             case "INFO" -> {
-                String info = "role:" + Main.role + "\r\n"
-                        + "master_replid:" + Main.masterReplId + "\r\n"
-                        + "master_repl_offset:" + Main.masterReplOffset + "\r\n";
-                yield "$" + info.getBytes(StandardCharsets.UTF_8).length + "\r\n" + info + "\r\n";
+                String info = "role:" + config.role + "\r\n"
+                        + "master_replid:" + ReplicationManager.MASTER_REPL_ID + "\r\n"
+                        + "master_repl_offset:" + replicationManager.masterReplOffset + "\r\n";
+                yield bulkString(info);
             }
 
-            // REPLCONF COMMAND
-            case "REPLCONF" -> {
-                yield "+OK\r\n";
-            }
+            case "REPLCONF" -> "+OK\r\n";
 
-            // PSYNC COMMAND
-            case "PSYNC" -> {
-                yield "+FULLRESYNC " + Main.masterReplId + " " + Main.masterReplOffset + "\r\n";
-            }
+            case "PSYNC" -> "+FULLRESYNC " + ReplicationManager.MASTER_REPL_ID
+                    + " " + replicationManager.masterReplOffset + "\r\n";
 
-            // Wait command
             case "WAIT" -> {
                 if (tokens.length != 3) {
                     yield "-ERR wrong number of arguments for 'WAIT' command\r\n";
                 }
-
                 int required;
                 long timeout;
-
                 try {
                     required = Integer.parseInt(tokens[1]);
                     timeout = Long.parseLong(tokens[2]);
@@ -408,20 +468,38 @@ public class CommandHandler {
                 if (required < 0 || timeout < 0) {
                     yield "-ERR arguments must be non-negative\r\n";
                 }
-                if (Main.lastWriteOffset == 0) {
-                    yield ":" + Main.getReplicaCount() + "\r\n";
+                if (replicationManager.lastWriteOffset == 0) {
+                    yield ":" + replicationManager.getReplicaCount() + "\r\n";
                 }
-                int count = Main.countAcknowledgedReplicas(Main.lastWriteOffset);
+                int count = replicationManager.countAcknowledgedReplicas(replicationManager.lastWriteOffset);
                 if (count >= required) {
                     yield ":" + count + "\r\n";
                 }
-                if (Main.lastGetAckOffset != Main.lastWriteOffset) {
-                    Main.sendGetAck();
+                if (replicationManager.getReplicaCount() > 0
+                        && replicationManager.lastGetAckOffset != replicationManager.lastWriteOffset) {
+                    replicationManager.sendGetAck();
                 }
                 yield null;
             }
 
             default -> "-ERR unknown command\r\n";
         };
+    }
+
+    private static boolean isValidIntegerString(String value) {
+        if (value == null || value.isEmpty()) {
+            return false;
+        }
+        int start = value.charAt(0) == '-' ? 1 : 0;
+        if (start == value.length()) {
+            return false;
+        }
+        for (int i = start; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        return true;
     }
 }
