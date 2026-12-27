@@ -2,6 +2,7 @@ import java.io.IOException;
 
 public class Main {
 
+    // Main
     public static void main(String[] args) {
         try {
             ServerConfig config = new ServerConfig(args);

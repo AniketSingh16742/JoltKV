@@ -17,6 +17,7 @@ public class ClientManager {
         this.commandHandler = commandHandler;
     }
 
+    // Close Clients
     public void closeClient(SelectionKey key) {
         ClientState state = (ClientState) key.attachment();
         if (state != null) {
@@ -36,6 +37,7 @@ public class ClientManager {
         System.out.println("Client disconnected");
     }
 
+    // queue response for blpop command
     public static void queueResponse(SelectionKey key, byte[] response) {
         if (!key.isValid() || response.length == 0) {
             return;
@@ -44,6 +46,7 @@ public class ClientManager {
         if (state.writeBuffer == null || !state.writeBuffer.hasRemaining()) {
             state.writeBuffer = ByteBuffer.wrap(response);
         } else {
+            // Preserve any existing unsent response
             ByteBuffer newBuffer = ByteBuffer.allocate(state.writeBuffer.remaining() + response.length);
             newBuffer.put(state.writeBuffer);
             newBuffer.put(response);

@@ -42,7 +42,7 @@ public class RedisServer {
             serverChannel.register(selector, SelectionKey.OP_ACCEPT);
             System.out.println("Server started on port " + port);
 
-            // Connect to master when running as a replica
+            // Register master connection
             if (config.role.equals("slave")) {
                 ReplicationHandshake handshake = new ReplicationHandshake(config);
                 SocketChannel masterChannel = handshake.connectToMaster();
@@ -53,8 +53,11 @@ public class RedisServer {
                 masterChannel.register(selector, SelectionKey.OP_READ, state);
             }
 
-            // Single-threaded non-blocking event loop
+            // Event loop (to handle multiple clients at the same time without using
+            // multiple threads)
             while (true) {
+                // Check expired clients and find the nearest timeout
+                // Check timeouts for BLPOP and WAIT
                 long waitMillis = blockingManager.getNextTimeout();
 
                 if (waitMillis == 0) {
@@ -91,6 +94,12 @@ public class RedisServer {
         }
     }
 
+    // acceptClient()
+    // handleRead()
+    // handleWrite()
+    // processCommands()
+
+    // Accepts Clients
     public void acceptClient(ServerSocketChannel serverChannel, Selector selector) throws IOException {
         SocketChannel clientChannel = serverChannel.accept();
         if (clientChannel == null) {
@@ -101,11 +110,13 @@ public class RedisServer {
         System.out.println("New client connected");
     }
 
+    // Handle Read requests
     public void handleRead(SelectionKey key) throws IOException {
         SocketChannel clientChannel = (SocketChannel) key.channel();
         ClientState state = (ClientState) key.attachment();
         ByteBuffer buffer = state.readBuffer;
 
+        // Increase buffer size if full
         if (!buffer.hasRemaining()) {
             if (buffer.capacity() >= MAX_READ_BUFFER_SIZE) {
                 throw new IOException("Request too large");
@@ -126,13 +137,14 @@ public class RedisServer {
         if (bytesRead == 0) {
             return;
         }
-        // Keep incoming bytes buffered while the client is blocked on BLPOP or WAIT
+        // Do not execute commands from a blocked client
         if (state.blockedOn != null || state.waitingForAck) {
             return;
         }
         processCommands(key);
     }
 
+    // handle write
     public void handleWrite(SelectionKey key) throws IOException {
         SocketChannel clientChannel = (SocketChannel) key.channel();
         ClientState state = (ClientState) key.attachment();
@@ -144,12 +156,14 @@ public class RedisServer {
         if (!state.writeBuffer.hasRemaining()) {
             state.writeBuffer = null;
             key.interestOps(SelectionKey.OP_READ);
+            // Process any commands already buffered for this client
             if (state.blockedOn == null && !state.waitingForAck && state.readBuffer.position() > 0) {
                 processCommands(key);
             }
         }
     }
 
+    // process commands for handle read
     public void processCommands(SelectionKey key) throws IOException {
         ClientState state = (ClientState) key.attachment();
         ByteBuffer buffer = state.readBuffer;
@@ -167,7 +181,8 @@ public class RedisServer {
 
             int commandSize = buffer.position() - start;
 
-            // Handle incoming REPLCONF ACK from a connected replica
+            // handle incomming ack to because we need replicas selKey to identify which
+            // replica sent the ack
             if (replicationManager.isReplica(key)
                     && tokens.length == 3
                     && tokens[0].equalsIgnoreCase("REPLCONF")
@@ -180,7 +195,7 @@ public class RedisServer {
                     && tokens[0].equalsIgnoreCase("EXEC") ? new ArrayList<>() : null;
             String response = commandHandler.handle(tokens, state, executedTxCommands);
 
-            // Handle commands propagated from master to this replica
+            // check if the command was from master
             if (state.fromMaster) {
                 if (tokens.length == 3
                         && tokens[0].equalsIgnoreCase("REPLCONF")
@@ -195,7 +210,7 @@ public class RedisServer {
                 continue;
             }
 
-            // BLPOP and WAIT must pause execution for this client
+            // BLPOP and WAIT needs to wait
             if (response == null) {
                 if (tokens[0].equalsIgnoreCase("BLPOP")) {
                     double timeout = Double.parseDouble(tokens[2]);
@@ -214,7 +229,7 @@ public class RedisServer {
                 continue;
             }
 
-            // Send empty RDB after FULLRESYNC and register replica
+            // return rdb for psync command from slave
             if (tokens[0].equalsIgnoreCase("PSYNC") && response.startsWith("+FULLRESYNC ")) {
                 String header = "$" + ReplicationManager.EMPTY_RDB.length + "\r\n";
                 responses.writeBytes(header.getBytes(StandardCharsets.UTF_8));
@@ -244,6 +259,7 @@ public class RedisServer {
                 && !replicationManager.isReplica(key)
                 && !response.startsWith("-")
                 && !response.equals("+QUEUED\r\n")) {
+            // to send commands to slave
             if (ReplicationManager.isWriteCommand(tokens[0])) {
                 replicationManager.propagateCommand(tokens);
             } else if (tokens[0].equalsIgnoreCase("BLPOP") && response.startsWith("*2\r\n")) {
@@ -251,6 +267,7 @@ public class RedisServer {
             }
         }
 
+        // A push operation may unblock waiting clients
         if (tokens.length >= 3
                 && (tokens[0].equalsIgnoreCase("RPUSH") || tokens[0].equalsIgnoreCase("LPUSH"))
                 && response.startsWith(":")) {

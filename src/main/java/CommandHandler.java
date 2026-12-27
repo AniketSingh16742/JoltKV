@@ -8,8 +8,7 @@ import java.util.Set;
 
 public class CommandHandler {
 
-    private static final String WRONGTYPE_ERROR =
-            "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
+    private static final String WRONGTYPE_ERROR = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n";
 
     static class ExecutedCommand {
         final String[] tokens;
@@ -77,7 +76,7 @@ public class CommandHandler {
         return "*2\r\n" + bulkString(k) + bulkString(element);
     }
 
-    // Mark all clients watching this key as dirty
+    // method to mark the clients dirty
     private void markKeyModified(String key) {
         Set<ClientState> clients = watchers.get(key);
         if (clients == null) {
@@ -88,7 +87,7 @@ public class CommandHandler {
         }
     }
 
-    // Clear all watch registrations for a client
+    // method to clear watch state
     public void clearWatchState(ClientState state) {
         for (String key : state.watchedKeys) {
             Set<ClientState> clients = watchers.get(key);
@@ -101,6 +100,41 @@ public class CommandHandler {
         }
         state.watchedKeys.clear();
         state.watchDirty = false;
+    }
+
+    // method to process the commands after config get command
+    private String configGet(String[] tokens) {
+
+        if (tokens.length < 3) {
+            return "-ERR wrong number of arguments for 'config|get' command\r\n";
+        }
+        int count = 0;
+        // Count the number of RESP array elements
+        for (int i = 2; i < tokens.length; i++) {
+            String parameter = tokens[i].toLowerCase();
+            if (parameter.equals("dir") || parameter.equals("dbfilename")) {
+                count += 2;
+            }
+        }
+        StringBuilder response = new StringBuilder();
+        response.append("*").append(count).append("\r\n");
+
+        // Add parameter names and their values
+        for (int i = 2; i < tokens.length; i++) {
+
+            String parameter = tokens[i].toLowerCase();
+            switch (parameter) {
+                case "dir":
+                    response.append(bulkString("dir"));
+                    response.append(bulkString(config.dir));
+                    break;
+                case "dbfilename":
+                    response.append(bulkString("dbfilename"));
+                    response.append(bulkString(config.dbfilename));
+                    break;
+            }
+        }
+        return response.toString();
     }
 
     public String handle(String[] tokens, ClientState state) {
@@ -128,11 +162,13 @@ public class CommandHandler {
                 return "-ERR EXEC without MULTI\r\n";
             }
             state.inTransaction = false;
+            // Abort transaction if a watched key was modified
             if (state.watchDirty) {
                 state.transactionQueue.clear();
                 clearWatchState(state);
                 return "*-1\r\n";
             }
+            // Transaction can proceed successfully
             clearWatchState(state);
             StringBuilder response = new StringBuilder();
             response.append("*").append(state.transactionQueue.size()).append("\r\n");
@@ -171,15 +207,17 @@ public class CommandHandler {
             return "+OK\r\n";
         }
 
-        // Queue commands inside a transaction (except WATCH, which errors immediately)
+        // if MULTI command is already given
         if (state.inTransaction && !command.equals("WATCH")) {
             state.transactionQueue.addLast(tokens);
             return "+QUEUED\r\n";
         }
 
         return switch (command) {
+            // PING command
             case "PING" -> "+PONG\r\n";
 
+            // ECHO command
             case "ECHO" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'echo' command\r\n";
@@ -187,6 +225,7 @@ public class CommandHandler {
                 yield bulkString(tokens[1]);
             }
 
+            // SET command
             case "SET" -> {
                 long expTime = -1;
                 if (tokens.length == 5) {
@@ -221,6 +260,7 @@ public class CommandHandler {
                 yield "+OK\r\n";
             }
 
+            // GET command
             case "GET" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'GET' command\r\n";
@@ -235,6 +275,7 @@ public class CommandHandler {
                 yield bulkString(map.get(k).value);
             }
 
+            // RPUSH command
             case "RPUSH" -> {
                 if (tokens.length < 3) {
                     yield "-ERR wrong number of arguments for 'RPUSH' command\r\n";
@@ -251,6 +292,7 @@ public class CommandHandler {
                 yield ":" + list.size() + "\r\n";
             }
 
+            // Lrange command
             case "LRANGE" -> {
                 if (tokens.length != 4) {
                     yield "-ERR wrong number of arguments for 'LRANGE' command\r\n";
@@ -297,6 +339,7 @@ public class CommandHandler {
                 yield resp.toString();
             }
 
+            // Lpush command
             case "LPUSH" -> {
                 if (tokens.length < 3) {
                     yield "-ERR wrong number of arguments for 'LPUSH' command\r\n";
@@ -313,6 +356,7 @@ public class CommandHandler {
                 yield ":" + list.size() + "\r\n";
             }
 
+            // Llen command
             case "LLEN" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'LLEN' command\r\n";
@@ -325,6 +369,7 @@ public class CommandHandler {
                 yield ":" + (list == null ? 0 : list.size()) + "\r\n";
             }
 
+            // Lpop command
             case "LPOP" -> {
                 if (tokens.length < 2 || tokens.length > 3) {
                     yield "-ERR wrong number of arguments for 'LPOP' command\r\n";
@@ -373,6 +418,7 @@ public class CommandHandler {
                 yield bulkString(rem);
             }
 
+            // Blop command
             case "BLPOP" -> {
                 if (tokens.length != 3) {
                     yield "-ERR wrong number of arguments for 'blpop' command\r\n";
@@ -392,6 +438,7 @@ public class CommandHandler {
                 yield popForBlpop(tokens[1]);
             }
 
+            // INCR command
             case "INCR" -> {
                 if (tokens.length != 2) {
                     yield "-ERR wrong number of arguments for 'INCR' command\r\n";
@@ -421,6 +468,7 @@ public class CommandHandler {
                 yield ":" + nextVal + "\r\n";
             }
 
+            // watch command
             case "WATCH" -> {
                 if (state.inTransaction) {
                     yield "-ERR WATCH inside MULTI is not allowed\r\n";
@@ -436,11 +484,13 @@ public class CommandHandler {
                 yield "+OK\r\n";
             }
 
+            // unwatch command
             case "UNWATCH" -> {
                 clearWatchState(state);
                 yield "+OK\r\n";
             }
 
+            // INFO command
             case "INFO" -> {
                 String info = "role:" + config.role + "\r\n"
                         + "master_replid:" + ReplicationManager.MASTER_REPL_ID + "\r\n"
@@ -448,11 +498,14 @@ public class CommandHandler {
                 yield bulkString(info);
             }
 
+            // REPLCONF COMMAND
             case "REPLCONF" -> "+OK\r\n";
 
+            // PSYNC COMMAND
             case "PSYNC" -> "+FULLRESYNC " + ReplicationManager.MASTER_REPL_ID
                     + " " + replicationManager.masterReplOffset + "\r\n";
 
+            // Wait command
             case "WAIT" -> {
                 if (tokens.length != 3) {
                     yield "-ERR wrong number of arguments for 'WAIT' command\r\n";
@@ -480,6 +533,17 @@ public class CommandHandler {
                     replicationManager.sendGetAck();
                 }
                 yield null;
+            }
+
+            // CONFIG command
+            case "CONFIG" -> {
+                if (tokens.length < 2) {
+                    yield "-ERR wrong number of arguments for 'config' command\r\n";
+                }
+                if (tokens[1].equalsIgnoreCase("GET")) {
+                    yield configGet(tokens);
+                }
+                yield "-ERR unsupported CONFIG subcommand\r\n";
             }
 
             default -> "-ERR unknown command\r\n";

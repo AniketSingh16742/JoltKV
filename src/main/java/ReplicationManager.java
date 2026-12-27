@@ -14,8 +14,8 @@ public class ReplicationManager {
     public long masterReplOffset = 0;
     public long replicaOffset = 0;
 
-    long lastWriteOffset = 0; // offset immediately after the last write
-    long lastGetAckOffset = -1; // write offset for which GETACK was last requested
+    long lastWriteOffset = 0;// offset immediately after the last write
+    long lastGetAckOffset = -1;// write offset for which getAck was last requested
 
     final Set<SelectionKey> replicaKeys = new HashSet<>();
     final Map<SelectionKey, Long> replicaAckOffsets = new HashMap<>();
@@ -52,7 +52,8 @@ public class ReplicationManager {
         return count;
     }
 
-    // Propagate a write command to all connected replicas
+    // propagateCommand()
+    // method to propagate commands to the slave
     public void propagateCommand(String[] tokens) {
         byte[] command = RESPEncoder.encodeCommand(tokens);
         masterReplOffset += command.length;
@@ -65,7 +66,8 @@ public class ReplicationManager {
         }
     }
 
-    // Request offset acknowledgements from all connected replicas
+    // sendGetAck()
+    // method to get acknowledgement from the slaves
     public void sendGetAck() {
         if (replicaKeys.isEmpty()) {
             return;
@@ -82,7 +84,8 @@ public class ReplicationManager {
         lastGetAckOffset = lastWriteOffset;
     }
 
-    // Record a replica's ACK offset
+    // handleAck()
+    // method to handle ack for wait command
     public void handleAck(SelectionKey key, String[] tokens) {
         if (!replicaKeys.contains(key)) {
             return;
@@ -96,7 +99,8 @@ public class ReplicationManager {
         }
     }
 
-    // Identify commands that mutate dataset state and should be replicated
+    // isWriteCommand()
+    // method to identify the write command we only send write commands to slave
     public static boolean isWriteCommand(String command) {
         return switch (command.toUpperCase()) {
             case "SET", "INCR", "LPUSH", "RPUSH", "LPOP" -> true;

@@ -6,6 +6,9 @@ public class ServerConfig {
     String masterHost;
     int masterPort;
 
+    String dir = ".";
+    String dbfilename = "dump.rdb";
+
     public ServerConfig(String[] args) {
         for (int i = 0; i < args.length; i++) {
             if (args[i].equals("--port")) {
@@ -24,8 +27,22 @@ public class ServerConfig {
                 }
                 masterHost = address[0];
                 masterPort = parsePort(address[1], "--replicaof port");
+
+            } else if (args[i].equals("--dir")) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("Missing value for --dir");
+                }
+                dir = args[++i];
+
+            } else if (args[i].equals("--dbfilename")) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("Missing value for --dbfilename");
+                }
+                dbfilename = args[++i];
             }
         }
+    }
+
     }
 
     private static int parsePort(String value, String optionName) {

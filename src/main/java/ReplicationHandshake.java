@@ -37,7 +37,7 @@ public class ReplicationHandshake {
                 throw new IOException("REPLCONF capa failed");
             }
 
-            // Step 4: PSYNC with ? and -1
+            // Step 4: PSYNC with ? and-1
             sendCommand("PSYNC", "?", "-1");
             String resp = readResponse();
             if (!resp.startsWith("+FULLRESYNC ")) {
@@ -56,7 +56,7 @@ public class ReplicationHandshake {
         }
     }
 
-    // Read a single CRLF-terminated response line from master (used only while channel is blocking)
+    // method ot read the Master's response
     public String readResponse() throws IOException {
         ByteBuffer buffer = ByteBuffer.allocate(1);
         StringBuilder response = new StringBuilder();
@@ -80,7 +80,7 @@ public class ReplicationHandshake {
         }
     }
 
-    // Send RESP commands from replica to master (used only while channel is blocking during handshake)
+    // function to write resp commands from slave to master
     public void sendCommand(String... args) throws IOException {
         ByteBuffer buffer = ByteBuffer.wrap(RESPEncoder.encodeCommand(args));
         while (buffer.hasRemaining()) {
@@ -88,7 +88,7 @@ public class ReplicationHandshake {
         }
     }
 
-    // Receive the exact-length RDB payload from master
+    // method to process recieved rdb files from master
     public void receiveRdb() throws IOException {
         String header = readResponse();
         if (!header.startsWith("$")) {
