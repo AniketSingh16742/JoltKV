@@ -43,8 +43,6 @@ public class ServerConfig {
         }
     }
 
-    }
-
     private static int parsePort(String value, String optionName) {
         try {
             int parsed = Integer.parseInt(value);
