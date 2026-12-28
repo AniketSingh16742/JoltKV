@@ -11,6 +11,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class RedisServer {
 
@@ -31,6 +33,12 @@ public class RedisServer {
     }
 
     public void start() throws IOException {
+
+        // Create AOF directory if appendonly is enabled
+        if (config.appendonly.equalsIgnoreCase("yes")) {
+            Path aofPath = Path.of(config.dir, config.appenddirname);
+            Files.createDirectories(aofPath);
+        }
         int port = config.port;
 
         try (Selector selector = Selector.open();
