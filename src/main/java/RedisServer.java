@@ -14,6 +14,10 @@ import java.util.List;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.charset.StandardCharsets;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 
 public class RedisServer {
 
@@ -25,6 +29,7 @@ public class RedisServer {
     private final CommandHandler commandHandler;
     private final BlockingManager blockingManager;
     private final ClientManager clientManager;
+    private Path activeAofFile;
 
     public RedisServer(ServerConfig config) {
         this.config = config;
@@ -36,25 +41,7 @@ public class RedisServer {
     public void start() throws IOException {
 
         // AOF initialization
-        if (config.appendonly.equalsIgnoreCase("yes")) {
-
-            // Create AOF directory
-            Path aofDir = Path.of(config.dir, config.appenddirname);
-            Files.createDirectories(aofDir);
-            // Create incremental AOF file
-            String filename = config.appendfilename + ".1.incr.aof";
-            Path aofFile = aofDir.resolve(filename);
-            if (!Files.exists(aofFile)) {
-                Files.createFile(aofFile);
-            }
-            // Create manifest file
-            String manifestName = config.appendfilename + ".manifest";
-            Path manifestFile = aofDir.resolve(manifestName);
-            // Write manifest entry
-            String manifestContent = "file " + filename + " seq 1 type i\n";
-
-            Files.writeString(manifestFile, manifestContent, StandardCharsets.UTF_8);
-        }
+        initializeAof();
 
         int port = config.port;
 
@@ -123,6 +110,55 @@ public class RedisServer {
     // handleRead()
     // handleWrite()
     // processCommands()
+
+    // initialiaze aof
+    private void initializeAof() throws IOException {
+
+        if (!config.appendonly.equalsIgnoreCase("yes")) {
+            return;
+        }
+        // AOF directory
+        Path aofDir = Path.of(config.dir, config.appenddirname);
+        Files.createDirectories(aofDir);
+
+        // Manifest file
+        Path manifestFile = aofDir.resolve(config.appendfilename + ".manifest");
+
+        // Create default AOF file and manifest only if manifest doesn't exist
+        if (!Files.exists(manifestFile)) {
+            String filename = config.appendfilename + ".1.incr.aof";
+            Path defaultAof = aofDir.resolve(filename);
+            if (!Files.exists(defaultAof)) {
+                Files.createFile(defaultAof);
+            }
+            String manifestContent = "file " + filename + " seq 1 type i\n";
+            Files.writeString(
+                    manifestFile,
+                    manifestContent,
+                    StandardCharsets.UTF_8,
+                    StandardOpenOption.CREATE_NEW);
+        }
+        // Read manifest to find the active incremental AOF file
+        for (String line : Files.readAllLines(manifestFile, StandardCharsets.UTF_8)) {
+
+            String[] tokens = line.trim().split("\\s+");
+            if (tokens.length >= 6
+                    && tokens[0].equals("file")
+                    && tokens[2].equals("seq")
+                    && tokens[4].equals("type")
+                    && tokens[5].equals("i")) {
+
+                activeAofFile = aofDir.resolve(tokens[1]);
+            }
+        }
+        if (activeAofFile == null) {
+            throw new IOException("No incremental AOF file found in manifest");
+        }
+        // Ensure the active file exists
+        if (!Files.exists(activeAofFile)) {
+            Files.createFile(activeAofFile);
+        }
+    }
 
     // Accepts Clients
     public void acceptClient(ServerSocketChannel serverChannel, Selector selector) throws IOException {
@@ -278,6 +314,17 @@ public class RedisServer {
     }
 
     private void applyPostExecutionEffects(SelectionKey key, String[] tokens, String response) {
+
+        // Append successful write commands to AOF
+        if (response != null
+                && !response.startsWith("-")
+                && !response.equals("+QUEUED\r\n")
+                && tokens.length > 0
+                && ReplicationManager.isWriteCommand(tokens[0])) {
+
+            appendToAof(tokens);
+        }
+
         boolean isMaster = config.role.equals("master");
 
         if (isMaster
@@ -297,6 +344,32 @@ public class RedisServer {
                 && (tokens[0].equalsIgnoreCase("RPUSH") || tokens[0].equalsIgnoreCase("LPUSH"))
                 && response.startsWith(":")) {
             blockingManager.serveBlockedClients(tokens[1], isMaster);
+        }
+    }
+
+    // append to aof
+    private void appendToAof(String[] tokens) throws IOException {
+
+        if (activeAofFile == null) {
+            return;
+        }
+        // Convert command into RESP format
+        byte[] commandBytes = RESPEncoder.encodeCommand(tokens);
+        // Open file in append mode
+        try (FileChannel channel = FileChannel.open(
+                activeAofFile,
+                StandardOpenOption.WRITE,
+                StandardOpenOption.APPEND)) {
+
+            ByteBuffer buffer = ByteBuffer.wrap(commandBytes);
+
+            while (buffer.hasRemaining()) {
+                channel.write(buffer);
+            }
+            // Force data to disk when appendfsync is always
+            if (config.appendfsync.equalsIgnoreCase("always")) {
+                channel.force(true);
+            }
         }
     }
 }
