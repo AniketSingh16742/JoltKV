@@ -36,8 +36,17 @@ public class RedisServer {
 
         // Create AOF directory if appendonly is enabled
         if (config.appendonly.equalsIgnoreCase("yes")) {
-            Path aofPath = Path.of(config.dir, config.appenddirname);
-            Files.createDirectories(aofPath);
+
+            // create AOF directory
+            Path aofDir = Path.of(config.dir, config.appenddirname);
+            Files.createDirectories(aofDir);
+            // create incremental AOF file
+            String filename = config.appendfilename + ".1.incr.aof";
+            Path aofFile = aofDir.resolve(filename);
+            // create file only if it doesn't already exist
+            if (!Files.exists(aofFile)) {
+                Files.createFile(aofFile);
+            }
         }
         int port = config.port;
 
