@@ -46,6 +46,28 @@ public class ServerConfig {
                 }
                 dbfilename = args[++i];
             }
+            ////
+            else if (args[i].equals("--appendonly")) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("Missing value for --appendonly");
+                }
+                appendonly = args[++i];
+            } else if (args[i].equals("--appenddirname")) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("Missing value for --appenddirname");
+                }
+                appenddirname = args[++i];
+            } else if (args[i].equals("--appendfilename")) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("Missing value for --appendfilename");
+                }
+                appendfilename = args[++i];
+            } else if (args[i].equals("--appendfsync")) {
+                if (i + 1 >= args.length) {
+                    throw new IllegalArgumentException("Missing value for --appendfsync");
+                }
+                appendfsync = args[++i];
+            }
         }
     }
 
