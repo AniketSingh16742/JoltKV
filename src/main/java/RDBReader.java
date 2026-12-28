@@ -18,7 +18,6 @@ public class RDBReader {
         if (!Files.exists(path)) {
             return result;
         }
-
         byte[] data = Files.readAllBytes(path);
         Parser parser = new Parser(data);
         parser.readHeader();

@@ -6,8 +6,14 @@ public class ServerConfig {
     String masterHost;
     int masterPort;
 
-    String dir = ".";
+    String dir = System.getProperty("user.dir");
     String dbfilename = "dump.rdb";
+
+    // AOF variables(append only file)
+    String appendonly = "no";
+    String appenddirname = "appendonlydir";
+    String appendfilename = "appendonly.aof";
+    String appendfsync = "everysec";
 
     public ServerConfig(String[] args) {
         for (int i = 0; i < args.length; i++) {

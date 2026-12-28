@@ -119,7 +119,13 @@ public class CommandHandler {
         // Count the number of RESP array elements
         for (int i = 2; i < tokens.length; i++) {
             String parameter = tokens[i].toLowerCase();
-            if (parameter.equals("dir") || parameter.equals("dbfilename")) {
+            if (parameter.equals("dir")
+                    || parameter.equals("dbfilename")
+                    || parameter.equals("appendonly")
+                    || parameter.equals("appenddirname")
+                    || parameter.equals("appendfilename")
+                    || parameter.equals("appendfsync")) {
+
                 count += 2;
             }
         }
@@ -138,6 +144,26 @@ public class CommandHandler {
                 case "dbfilename":
                     response.append(bulkString("dbfilename"));
                     response.append(bulkString(config.dbfilename));
+                    break;
+                // append only file cases
+                case "appendonly":
+                    response.append(bulkString("appendonly"));
+                    response.append(bulkString(config.appendonly));
+                    break;
+
+                case "appenddirname":
+                    response.append(bulkString("appenddirname"));
+                    response.append(bulkString(config.appenddirname));
+                    break;
+
+                case "appendfilename":
+                    response.append(bulkString("appendfilename"));
+                    response.append(bulkString(config.appendfilename));
+                    break;
+
+                case "appendfsync":
+                    response.append(bulkString("appendfsync"));
+                    response.append(bulkString(config.appendfsync));
                     break;
             }
         }
