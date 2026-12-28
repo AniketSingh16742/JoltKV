@@ -5,6 +5,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.io.IOException;
 
 public class CommandHandler {
 
@@ -44,6 +45,12 @@ public class CommandHandler {
     public CommandHandler(ServerConfig config, ReplicationManager replicationManager) {
         this.config = config;
         this.replicationManager = replicationManager;
+
+        try {
+            map.putAll(RDBReader.load(config));
+        } catch (IOException e) {
+            throw new IllegalArgumentException("Failed to load RDB file", e);
+        }
     }
 
     private static String bulkString(String value) {
@@ -544,6 +551,28 @@ public class CommandHandler {
                     yield configGet(tokens);
                 }
                 yield "-ERR unsupported CONFIG subcommand\r\n";
+            }
+
+            // KEYS command
+            case "KEYS" -> {
+                if (tokens.length != 2) {
+                    yield "-ERR wrong number of arguments for 'keys' command\r\n";
+                }
+                if (!tokens[1].equals("*")) {
+                    yield "*0\r\n";
+                }
+                // Remove expired keys
+                map.entrySet().removeIf(entry -> entry.getValue().isExpired());
+                // Collect all keys
+                Set<String> allKeys = new HashSet<>(map.keySet());
+                allKeys.addAll(listkey.keySet());
+                // Build RESP array
+                StringBuilder response = new StringBuilder();
+                response.append("*").append(allKeys.size()).append("\r\n");
+                for (String key : allKeys) {
+                    response.append(bulkString(key));
+                }
+                yield response.toString();
             }
 
             default -> "-ERR unknown command\r\n";
