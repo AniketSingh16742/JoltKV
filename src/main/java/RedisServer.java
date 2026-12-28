@@ -313,7 +313,7 @@ public class RedisServer {
         }
     }
 
-    private void applyPostExecutionEffects(SelectionKey key, String[] tokens, String response) {
+    private void applyPostExecutionEffects(SelectionKey key, String[] tokens, String response) throws IOException {
 
         // Append successful write commands to AOF
         if (response != null
