@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.charset.StandardCharsets;
 
 public class RedisServer {
 
@@ -34,20 +35,27 @@ public class RedisServer {
 
     public void start() throws IOException {
 
-        // Create AOF directory if appendonly is enabled
+        // AOF initialization
         if (config.appendonly.equalsIgnoreCase("yes")) {
 
-            // create AOF directory
+            // Create AOF directory
             Path aofDir = Path.of(config.dir, config.appenddirname);
             Files.createDirectories(aofDir);
-            // create incremental AOF file
+            // Create incremental AOF file
             String filename = config.appendfilename + ".1.incr.aof";
             Path aofFile = aofDir.resolve(filename);
-            // create file only if it doesn't already exist
             if (!Files.exists(aofFile)) {
                 Files.createFile(aofFile);
             }
+            // Create manifest file
+            String manifestName = config.appendfilename + ".manifest";
+            Path manifestFile = aofDir.resolve(manifestName);
+            // Write manifest entry
+            String manifestContent = "file " + filename + " seq 1 type i\n";
+
+            Files.writeString(manifestFile, manifestContent, StandardCharsets.UTF_8);
         }
+
         int port = config.port;
 
         try (Selector selector = Selector.open();
