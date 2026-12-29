@@ -611,7 +611,7 @@ public class CommandHandler {
                 // ACL GETUSER
                 if (tokens.length == 3 && tokens[1].equalsIgnoreCase("GETUSER")) {
                     if (tokens[2].equalsIgnoreCase("default")) {
-                        yield "*2\r\n"
+                        yield "*4\r\n"
                                 + bulkString("flags")
                                 + "*1\r\n"
                                 + bulkString("nopass")
