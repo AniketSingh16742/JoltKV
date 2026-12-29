@@ -61,6 +61,32 @@ public class CommandHandler {
         }
     }
 
+    // authentication
+    private String auth(String[] tokens) {
+
+        if (tokens.length != 3) {
+            return "-ERR wrong number of arguments for 'auth' command\r\n";
+        }
+        String username = tokens[1];
+        String password = tokens[2];
+        // Currently, we only support the default user
+        if (!username.equals("default")) {
+            return "-WRONGPASS invalid username-password pair or user is disabled.\r\n";
+        }
+        // If nopass is enabled, any password is accepted
+        if (defaultUserNoPass) {
+            return "+OK\r\n";
+        }
+        // Calculate SHA-256 hash of the provided password
+        String hash = sha256(password);
+
+        // Check whether the hash exists in the user's password list
+        if (defaultUserPasswords.contains(hash)) {
+            return "+OK\r\n";
+        }
+        return "-WRONGPASS invalid username-password pair or user is disabled.\r\n";
+    }
+
     // password hashing and saving SHA-256 hashing
     private String sha256(String password) {
         try {
@@ -702,6 +728,9 @@ public class CommandHandler {
 
                 yield "-ERR unsupported ACL subcommand\r\n";
             }
+
+            // auth command
+            case "AUTH" -> auth(tokens);
 
             default -> "-ERR unknown command\r\n";
         };
