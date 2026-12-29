@@ -746,7 +746,7 @@ public class CommandHandler {
             }
 
             // auth command
-            case "AUTH" -> auth(tokens);
+            case "AUTH" -> auth(tokens, state);
 
             default -> "-ERR unknown command\r\n";
         };
