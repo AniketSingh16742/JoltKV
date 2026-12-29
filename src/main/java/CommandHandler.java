@@ -603,8 +603,20 @@ public class CommandHandler {
 
             // ACL command
             case "ACL" -> {
+                // acl whoami
                 if (tokens.length == 2 && tokens[1].equalsIgnoreCase("WHOAMI")) {
                     yield bulkString("default");
+                }
+
+                // ACL GETUSER
+                if (tokens.length == 3 && tokens[1].equalsIgnoreCase("GETUSER")) {
+                    if (tokens[2].equalsIgnoreCase("default")) {
+                        yield "*2\r\n"
+                                + bulkString("flags")
+                                + "*0\r\n";
+                    }
+
+                    yield "*-1\r\n";
                 }
 
                 yield "-ERR unsupported ACL subcommand\r\n";
