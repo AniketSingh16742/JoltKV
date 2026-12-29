@@ -601,6 +601,15 @@ public class CommandHandler {
                 yield response.toString();
             }
 
+            // ACL command
+            case "ACL" -> {
+                if (tokens.length == 2 && tokens[1].equalsIgnoreCase("WHOAMI")) {
+                    yield bulkString("default");
+                }
+
+                yield "-ERR unsupported ACL subcommand\r\n";
+            }
+
             default -> "-ERR unknown command\r\n";
         };
     }
