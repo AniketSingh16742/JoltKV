@@ -80,18 +80,18 @@ public class CommandHandler {
             return "-WRONGPASS invalid username-password pair or user is disabled.\r\n";
         }
 
-        // If nopass is enabled, any password is accepted
         if (defaultUserNoPass) {
             state.authenticated = true;
             return "+OK\r\n";
         }
 
-        // Calculate SHA-256 hash
         String hash = sha256(password);
 
-        // Verify password
         if (defaultUserPasswords.contains(hash)) {
+
+            // Authenticate this particular connection
             state.authenticated = true;
+
             return "+OK\r\n";
         }
 
