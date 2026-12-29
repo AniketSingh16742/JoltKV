@@ -6,6 +6,9 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.io.IOException;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.*;
 
 public class CommandHandler {
 
@@ -42,6 +45,11 @@ public class CommandHandler {
     private final HashMap<String, Deque<String>> listkey = new HashMap<>();
     private final HashMap<String, Set<ClientState>> watchers = new HashMap<>();
 
+    // Default user ACL properties
+    private boolean defaultUserNoPass = true;
+
+    private final Set<String> defaultUserPasswords = new LinkedHashSet<>();
+
     public CommandHandler(ServerConfig config, ReplicationManager replicationManager) {
         this.config = config;
         this.replicationManager = replicationManager;
@@ -51,6 +59,80 @@ public class CommandHandler {
         } catch (IOException e) {
             throw new IllegalArgumentException("Failed to load RDB file", e);
         }
+    }
+
+    // password hashing and saving SHA-256 hashing
+    private String sha256(String password) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(
+                    password.getBytes(StandardCharsets.UTF_8));
+
+            StringBuilder hex = new StringBuilder();
+            char[] hexChars = "0123456789abcdef".toCharArray();
+            for (byte b : hash) {
+                int value = b & 0xFF;
+                hex.append(hexChars[value >>> 4]);
+                hex.append(hexChars[value & 0x0F]);
+            }
+            return hex.toString();
+
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 not supported", e);
+        }
+    }
+
+    // acl getuser command implementation
+    private String aclGetUser(String username) {
+
+        if (!username.equalsIgnoreCase("default")) {
+            return "*-1\r\n";
+        }
+        StringBuilder response = new StringBuilder();
+        // Outer array has four elements
+        response.append("*4\r\n");
+        // First property: flags
+        response.append(bulkString("flags"));
+        if (defaultUserNoPass) {
+            response.append("*1\r\n");
+            response.append(bulkString("nopass"));
+        } else {
+            response.append("*0\r\n");
+        }
+        // Second property: passwords
+        response.append(bulkString("passwords"));
+        response.append("*")
+                .append(defaultUserPasswords.size())
+                .append("\r\n");
+
+        for (String password : defaultUserPasswords) {
+            response.append(bulkString(password));
+        }
+        return response.toString();
+    }
+
+    // implementation of acl setuser command
+    private String aclSetUser(String[] tokens) {
+
+        if (tokens.length < 3) {
+            return "-ERR wrong number of arguments for 'acl|setuser' command\r\n";
+        }
+        if (!tokens[2].equalsIgnoreCase("default")) {
+            return "-ERR user not found\r\n";
+        }
+        for (int i = 3; i < tokens.length; i++) {
+            String rule = tokens[i];
+            // >password means add password
+            if (rule.startsWith(">")) {
+                String password = rule.substring(1);
+                String hash = sha256(password);
+                defaultUserPasswords.add(hash);
+
+                // Adding a password removes nopass
+                defaultUserNoPass = false;
+            }
+        }
+        return "+OK\r\n";
     }
 
     private static String bulkString(String value) {
@@ -603,23 +685,19 @@ public class CommandHandler {
 
             // ACL command
             case "ACL" -> {
-                // acl whoami
+                // ACL WHOAMI
                 if (tokens.length == 2 && tokens[1].equalsIgnoreCase("WHOAMI")) {
                     yield bulkString("default");
                 }
 
                 // ACL GETUSER
                 if (tokens.length == 3 && tokens[1].equalsIgnoreCase("GETUSER")) {
-                    if (tokens[2].equalsIgnoreCase("default")) {
-                        yield "*4\r\n"
-                                + bulkString("flags")
-                                + "*1\r\n"
-                                + bulkString("nopass")
-                                + bulkString("passwords")
-                                + "*0\r\n";
-                    }
+                    yield aclGetUser(tokens[2]);
+                }
 
-                    yield "*-1\r\n";
+                // ACL SETUSER
+                if (tokens.length >= 3 && tokens[1].equalsIgnoreCase("SETUSER")) {
+                    yield aclSetUser(tokens);
                 }
 
                 yield "-ERR unsupported ACL subcommand\r\n";
