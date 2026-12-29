@@ -613,7 +613,8 @@ public class CommandHandler {
                     if (tokens[2].equalsIgnoreCase("default")) {
                         yield "*2\r\n"
                                 + bulkString("flags")
-                                + "*0\r\n";
+                                + "*1\r\n"
+                                + bulkString("nopass");
                     }
 
                     yield "*-1\r\n";
