@@ -166,12 +166,18 @@ public class RedisServer {
 
     // Accepts Clients
     public void acceptClient(ServerSocketChannel serverChannel, Selector selector) throws IOException {
+
         SocketChannel clientChannel = serverChannel.accept();
         if (clientChannel == null) {
             return;
         }
         clientChannel.configureBlocking(false);
-        clientChannel.register(selector, SelectionKey.OP_READ, new ClientState());
+        ClientState state = new ClientState();
+        // New connection is authenticated only if nopass is enabled
+        state.authenticated = commandHandler.isDefaultUserNoPass();
+
+        clientChannel.register(selector, SelectionKey.OP_READ, state);
+
         System.out.println("New client connected");
     }
 

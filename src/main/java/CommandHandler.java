@@ -61,29 +61,40 @@ public class CommandHandler {
         }
     }
 
+    // a simple getter
+    public boolean isDefaultUserNoPass() {
+        return defaultUserNoPass;
+    }
+
     // authentication
-    private String auth(String[] tokens) {
+    private String auth(String[] tokens, ClientState state) {
 
         if (tokens.length != 3) {
             return "-ERR wrong number of arguments for 'auth' command\r\n";
         }
+
         String username = tokens[1];
         String password = tokens[2];
-        // Currently, we only support the default user
+
         if (!username.equals("default")) {
             return "-WRONGPASS invalid username-password pair or user is disabled.\r\n";
         }
+
         // If nopass is enabled, any password is accepted
         if (defaultUserNoPass) {
+            state.authenticated = true;
             return "+OK\r\n";
         }
-        // Calculate SHA-256 hash of the provided password
+
+        // Calculate SHA-256 hash
         String hash = sha256(password);
 
-        // Check whether the hash exists in the user's password list
+        // Verify password
         if (defaultUserPasswords.contains(hash)) {
+            state.authenticated = true;
             return "+OK\r\n";
         }
+
         return "-WRONGPASS invalid username-password pair or user is disabled.\r\n";
     }
 
@@ -287,6 +298,11 @@ public class CommandHandler {
             return "-ERR empty command\r\n";
         }
         String command = tokens[0].toUpperCase();
+
+        // Reject commands from unauthenticated clients
+        if (!state.authenticated && !command.equals("AUTH")) {
+            return "-NOAUTH Authentication required.\r\n";
+        }
 
         // MULTI command
         if (command.equals("MULTI")) {

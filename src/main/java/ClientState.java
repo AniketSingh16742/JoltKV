@@ -18,4 +18,6 @@ public class ClientState {
     String blockedOn = null;
     long blockedAtNanos = 0;
     long timeoutNanos = 0;
+
+    boolean authenticated = true;
 }
