@@ -110,6 +110,8 @@ public class RedisServer {
     // handleRead()
     // handleWrite()
     // processCommands()
+    // applyPostExecutionEffects()
+    // appendAof()
 
     // initialiaze aof
     private void initializeAof() throws IOException {
@@ -158,6 +160,8 @@ public class RedisServer {
         if (!Files.exists(activeAofFile)) {
             Files.createFile(activeAofFile);
         }
+        // Replay commands from AOF
+        replayAof();
     }
 
     // Accepts Clients
@@ -347,7 +351,7 @@ public class RedisServer {
         }
     }
 
-    // append to aof
+    // append to aof method that write commands to aof file
     private void appendToAof(String[] tokens) throws IOException {
 
         if (activeAofFile == null) {
@@ -370,6 +374,43 @@ public class RedisServer {
             if (config.appendfsync.equalsIgnoreCase("always")) {
                 channel.force(true);
             }
+        }
+    }
+
+    // this is the method to replay aof file to construct the database agains
+    // just as it was
+    private void replayAof() throws IOException {
+
+        if (activeAofFile == null || !Files.exists(activeAofFile)) {
+            return;
+        }
+        // Read the entire AOF file
+        byte[] data = Files.readAllBytes(activeAofFile);
+        // Empty AOF file: nothing to replay
+        if (data.length == 0) {
+            return;
+        }
+        ByteBuffer buffer = ByteBuffer.wrap(data);
+
+        // Use your existing RESP parser
+        RESPParser aofParser = new RESPParser();
+
+        // State used while replaying commands
+        ClientState replayState = new ClientState();
+
+        while (buffer.hasRemaining()) {
+
+            int start = buffer.position();
+            // Parse one RESP command
+            String[] tokens = aofParser.parse(buffer);
+            if (tokens == null || buffer.position() == start) {
+                throw new IOException("Invalid or incomplete command in AOF file");
+            }
+            if (tokens.length == 0) {
+                continue;
+            }
+            // Execute the command to rebuild the database
+            commandHandler.handle(tokens, replayState);
         }
     }
 }
