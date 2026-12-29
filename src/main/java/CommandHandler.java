@@ -614,7 +614,9 @@ public class CommandHandler {
                         yield "*2\r\n"
                                 + bulkString("flags")
                                 + "*1\r\n"
-                                + bulkString("nopass");
+                                + bulkString("nopass")
+                                + bulkString("passwords")
+                                + "*0\r\n";
                     }
 
                     yield "*-1\r\n";
